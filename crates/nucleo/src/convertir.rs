@@ -3,6 +3,7 @@
 use crate::codigos::Traba;
 use crate::contenido::{Caja, Glifo, Interpretado, dentro, interpretar};
 use crate::escribir::{Campo, Incrustadas, Letras, campos};
+use crate::lector::{Pagina, tipo_de_pagina};
 use crate::limpiar::{Quitado, limpiar};
 use crate::lineas::{Leidas, Linea, agrupar};
 use crate::tipografia::Catalogo;
@@ -31,6 +32,8 @@ pub struct Opciones<'a> {
 pub struct Convertido {
     pub pdf: Vec<u8>,
     pub paginas: usize,
+    /// Las que son solo una imagen: se quedan como estaban.
+    pub escaneadas: usize,
     pub campos: usize,
     /// Parte de lo dibujado que se ve igual que en el original, de 0 a 1, en la peor página.
     pub fidelidad: f64,
@@ -77,6 +80,11 @@ pub fn convertir(pdfium: &Pdfium, catalogo: &Catalogo, datos: &[u8], op: &Opcion
         Some(t) if empezado.elapsed() > t => Err(Error::Limite(crate::Limite::Tiempo)),
         _ => Ok(()),
     };
+    let tipos: Vec<Pagina> = original.pages().iter().map(|p| tipo_de_pagina(&p)).collect();
+    let escaneadas = tipos.iter().filter(|t| **t == Pagina::Escaneada).count();
+    if !tipos.contains(&Pagina::Digital) {
+        return Err(if escaneadas > 0 { Error::Escaneado } else { Error::SinTexto });
+    }
     let mut doc = match op.clave {
         Some(c) => Document::load_mem_with_options(datos, LoadOptions::with_password(c)),
         None => Document::load_mem(datos),
@@ -136,6 +144,10 @@ pub fn convertir(pdfium: &Pdfium, catalogo: &Catalogo, datos: &[u8], op: &Opcion
         if malos > 0 && intento < 4 {
             continue;
         }
+        // Un PDF igual que el original no sirve de nada
+        if n == 0 {
+            return Err(Error::SinTexto);
+        }
         if let Some(c) = op.clave.filter(|c| op.mantener_clave && !c.is_empty()) {
             pdf = proteger(nuevo, c).ok_or(Error::PdfDanado)?;
         }
@@ -144,7 +156,7 @@ pub fn convertir(pdfium: &Pdfium, catalogo: &Catalogo, datos: &[u8], op: &Opcion
         let campos_misma_letra = paginas.iter().flat_map(|h| &h.campos).filter(|(_, c)| c.misma_letra).count();
         let campos_completados = paginas.iter().flat_map(|h| &h.campos).filter(|(_, c)| c.completada).count();
         let motivos = paginas.iter().fold(Motivos::default(), |m, h| h.motivos(m));
-        return Ok(Convertido { pdf, paginas: ids.len(), campos: n, campos_misma_letra, campos_completados, fidelidad, letras_fijas: letras - editables.min(letras), letras, motivos, quitado });
+        return Ok(Convertido { pdf, paginas: ids.len(), escaneadas, campos: n, campos_misma_letra, campos_completados, fidelidad, letras_fijas: letras - editables.min(letras), letras, motivos, quitado });
     }
 }
 

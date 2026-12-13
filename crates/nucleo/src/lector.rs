@@ -1,6 +1,7 @@
 //! Lectura del PDF con PDFium.
 
 use crate::Error;
+use lopdf::{Document, LoadOptions};
 use pdfium_render::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -19,6 +20,8 @@ pub enum Pagina {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Analisis {
     pub paginas: Vec<Pagina>,
+    /// Firmas digitales puestas: el PDF editable no las conserva.
+    pub firmas: usize,
 }
 
 impl Analisis {
@@ -74,10 +77,24 @@ pub(crate) fn abrir<'a>(pdfium: &'a Pdfium, datos: &'a [u8], clave: Option<&'a s
 pub fn analizar(pdfium: &Pdfium, datos: &[u8], clave: Option<&str>) -> Result<Analisis, Error> {
     let doc = abrir(pdfium, datos, clave)?;
     let paginas = doc.pages().iter().map(|p| tipo_de_pagina(&p)).collect();
-    Ok(Analisis { paginas })
+    Ok(Analisis { paginas, firmas: firmas(datos, clave) })
 }
 
-fn tipo_de_pagina(p: &PdfPage) -> Pagina {
+/// Una firma siempre va a la vista en el archivo, aunque el PDF esté comprimido o cifrado: sin esa marca, no hace falta
+/// leerlo entero otra vez.
+fn firmas(datos: &[u8], clave: Option<&str>) -> usize {
+    const MARCA: &[u8] = b"/ByteRange";
+    if !datos.windows(MARCA.len()).any(|v| v == MARCA) {
+        return 0;
+    }
+    let doc = match clave {
+        Some(c) => Document::load_mem_with_options(datos, LoadOptions::with_password(c)),
+        None => Document::load_mem(datos),
+    };
+    doc.map_or(0, |d| crate::limpiar::firmas(&d))
+}
+
+pub(crate) fn tipo_de_pagina(p: &PdfPage) -> Pagina {
     let letras = p.text().map(|t| t.all().chars().filter(|c| c.is_alphanumeric()).count()).unwrap_or(0);
     let area = p.width().value * p.height().value;
     // Un escaneo puede venir cortado en tiras: se suman todas

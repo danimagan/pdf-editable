@@ -89,6 +89,12 @@ mod fuera {
         assert_eq!(dichos.last().map(String::as_str), Some("fin|true"), "el proceso no ha terminado");
         assert_eq!(dichos.iter().filter(|d| d.ends_with("|false")).count(), dichos.len() - 1, "el aislamiento deja hacer algo");
         assert!(!llega(), "el aislamiento deja enviar por la red");
+        // Varios hilos a la vez: ninguno se queda sin su proceso
+        std::thread::scope(|h| {
+            for _ in 0..4 {
+                h.spawn(|| (0..20).for_each(|i| assert!(aislado::lanzar_en_crudo(&taller).is_some(), "no se crea el proceso {i}")));
+            }
+        });
         // Este ejecutable no atiende órdenes y se queda esperando: se cierra al vencer el plazo
         let empezado = std::time::Instant::now();
         assert_eq!(Proceso::nuevo_con(&taller, std::time::Duration::from_secs(1)).err(), Some(nucleo::Error::SinAislar));

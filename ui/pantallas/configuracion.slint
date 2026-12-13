@@ -1,0 +1,205 @@
+// Configuración. Todo se guarda al momento.
+
+import { Button, ComboBox, ScrollView, SpinBox, Switch } from "std-widgets.slint";
+import { BarraSuperior, Estilo, FilaAjuste, GrupoAjustes, Iconos, TituloSeccion } from "../estilo.slint";
+import { Ajustes, Desplazar } from "../tipos.slint";
+
+component FilaInterruptor inherits FilaAjuste {
+    in property <bool> puesto;
+    callback cambiar(bool);
+    Switch {
+        accessible_label: root.titulo;
+        checked: root.puesto;
+        toggled => { root.cambiar(self.checked); }
+    }
+}
+
+component FilaLista inherits FilaAjuste {
+    in property <[string]> opciones;
+    in property <int> elegida;
+    callback cambiar(int);
+    apilar: true;
+    ComboBox {
+        accessible_label: root.titulo;
+        model: root.opciones;
+        current_index: root.elegida;
+        selected => { root.cambiar(self.current_index); }
+    }
+}
+
+export component PantallaConfiguracion {
+    in_out property <Ajustes> ajustes;
+    in property <string> version;
+    in property <int> tamano_sistema: 100;
+    in property <int> paso_pagina;
+    changed paso_pagina => {
+        desplazable.content_y = Desplazar.pagina(desplazable.content_y, desplazable.visible_height, desplazable.content_height, root.paso_pagina > 0);
+    }
+    callback cambiados();
+    callback atras();
+    callback acerca_de();
+
+    // «Otro» sigue elegido aunque el número coincida con uno de la lista
+    property <bool> otro_limite: root.ajustes.max_paginas != 0 && root.ajustes.max_paginas != 30 && root.ajustes.max_paginas != 50 && root.ajustes.max_paginas != 100;
+    function limite(i: int) {
+        root.otro_limite = i == 3;
+        if (i != 3) { root.ajustes.max_paginas = i == 0 ? 30 : i == 1 ? 50 : i == 2 ? 100 : 0; }
+        if (i == 3 && root.ajustes.max_paginas == 0) { root.ajustes.max_paginas = 200; }
+        root.cambiados();
+    }
+    // Si cambia el tamaño del sistema con «El del sistema» elegido, el número lo sigue
+    changed tamano_sistema => {
+        if (root.ajustes.tamano_texto == 0) { porcentaje.value = root.tamano_sistema; }
+    }
+
+    VerticalLayout {
+        BarraSuperior {
+            titulo: "Configuración";
+            con_atras: true;
+            atras => { root.atras(); }
+        }
+        desplazable := ScrollView {
+            vertical_stretch: 1;
+            VerticalLayout {
+                padding_bottom: 24px;
+
+                TituloSeccion { text: "Conversión"; }
+                GrupoAjustes {
+                    FilaAjuste {
+                        icono: Iconos.paginas;
+                        titulo: "Límite de páginas";
+                        descripcion: "Los PDF más largos no se convierten, salvo que lo pidas en la lista";
+                        apilar: true;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            ComboBox {
+                                horizontal_stretch: 1;
+                                accessible_label: "Límite de páginas";
+                                model: ["30 páginas", "50 páginas", "100 páginas", "Otro", "Sin límite"];
+                                current_index: root.otro_limite ? 3 : root.ajustes.max_paginas == 30 ? 0 : root.ajustes.max_paginas == 50 ? 1 : root.ajustes.max_paginas == 100 ? 2 : 4;
+                                selected => { root.limite(self.current_index); }
+                            }
+                            if root.otro_limite : SpinBox {
+                                width: 104px * Estilo.escala_texto;
+                                accessible_label: "Número de páginas";
+                                minimum: 1;
+                                maximum: 9999;
+                                value: root.ajustes.max_paginas;
+                                edited(v) => { root.ajustes.max_paginas = v; root.cambiados(); }
+                            }
+                        }
+                    }
+                    FilaLista {
+                        icono: Iconos.enlace;
+                        titulo: "Texto de los enlaces";
+                        descripcion: "Si se edita, deja de abrir la web o el correo";
+                        opciones: ["Se puede editar", "Conservar el enlace"];
+                        elegida: root.ajustes.enlaces_editables ? 0 : 1;
+                        cambiar(i) => { root.ajustes.enlaces_editables = i == 0; root.cambiados(); }
+                    }
+                    FilaInterruptor {
+                        icono: Iconos.candado;
+                        titulo: "Mantener la contraseña del original";
+                        descripcion: "Si el PDF pide contraseña para abrirse, el editable pedirá la misma";
+                        puesto: root.ajustes.mantener_clave;
+                        cambiar(v) => { root.ajustes.mantener_clave = v; root.cambiados(); }
+                    }
+                }
+
+                TituloSeccion { text: "Archivos"; }
+                GrupoAjustes {
+                    FilaLista {
+                        icono: Iconos.si_existe;
+                        titulo: "Si el PDF editable ya existe";
+                        descripcion: "Sustituirlo borra lo que hayas cambiado en él";
+                        opciones: ["Dejarlo como está", "Sustituirlo", "Crear otro con un número"];
+                        elegida: root.ajustes.si_existe;
+                        cambiar(i) => { root.ajustes.si_existe = i; root.cambiados(); }
+                    }
+                    FilaInterruptor {
+                        icono: Iconos.subcarpetas;
+                        titulo: "Incluir las subcarpetas";
+                        descripcion: "Al añadir una carpeta";
+                        puesto: root.ajustes.subcarpetas;
+                        cambiar(v) => { root.ajustes.subcarpetas = v; root.cambiados(); }
+                    }
+                    FilaInterruptor {
+                        icono: Iconos.abrir;
+                        titulo: "Abrir la carpeta al terminar";
+                        puesto: root.ajustes.abrir_carpeta;
+                        cambiar(v) => { root.ajustes.abrir_carpeta = v; root.cambiados(); }
+                    }
+                }
+
+                TituloSeccion { text: "Editor"; }
+                GrupoAjustes {
+                    FilaInterruptor {
+                        icono: Iconos.limpiar;
+                        titulo: "Limpiar el PDF al guardar";
+                        descripcion: "Quita JavaScript, adjuntos, acciones peligrosas y firmas digitales que otro programa haya añadido después de convertirlo";
+                        puesto: root.ajustes.limpiar_al_guardar;
+                        cambiar(v) => { root.ajustes.limpiar_al_guardar = v; root.cambiados(); }
+                    }
+                }
+
+                TituloSeccion { text: "Aplicación"; }
+                GrupoAjustes {
+                    FilaLista {
+                        icono: Iconos.tema;
+                        titulo: "Tema";
+                        opciones: ["El del sistema", "Claro", "Oscuro"];
+                        elegida: root.ajustes.tema;
+                        cambiar(i) => { root.ajustes.tema = i; root.cambiados(); }
+                    }
+                    FilaAjuste {
+                        icono: Iconos.cuerpo;
+                        titulo: "Tamaño del texto";
+                        descripcion: "Si lo cambias en Windows, la app lo sigue";
+                        apilar: true;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            ComboBox {
+                                horizontal_stretch: 1;
+                                accessible_label: "Tamaño del texto";
+                                model: ["El del sistema (" + root.tamano_sistema + " %)", "Personalizado"];
+                                current_index: root.ajustes.tamano_texto > 0 ? 1 : 0;
+                                selected => {
+                                    // Al pasar a Personalizado se empieza por el tamaño que se ve ahora
+                                    root.ajustes.tamano_texto = self.current_index == 1 ? porcentaje.value : 0;
+                                    porcentaje.value = root.ajustes.tamano_texto > 0 ? root.ajustes.tamano_texto : root.tamano_sistema;
+                                    root.cambiados();
+                                }
+                            }
+                            porcentaje := SpinBox {
+                                width: 104px * Estilo.escala_texto;
+                                accessible_label: "Tamaño del texto en %";
+                                enabled: root.ajustes.tamano_texto > 0;
+                                minimum: 80;
+                                maximum: 225;
+                                step_size: 5;
+                                value: root.ajustes.tamano_texto > 0 ? root.ajustes.tamano_texto : root.tamano_sistema;
+                                edited(v) => {
+                                    if (root.ajustes.tamano_texto > 0 && v != root.ajustes.tamano_texto) {
+                                        root.ajustes.tamano_texto = v;
+                                        root.cambiados();
+                                    }
+                                }
+                            }
+                            Text { text: "%"; vertical_alignment: center; color: Estilo.texto; }
+                        }
+                    }
+                    FilaAjuste {
+                        icono: Iconos.info;
+                        titulo: "Acerca de";
+                        descripcion: "Versión " + root.version;
+                        Button {
+                            text: "Ver";
+                            accessible_label: "Acerca de";
+                            clicked => { root.acerca_de(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

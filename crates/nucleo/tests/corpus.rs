@@ -30,6 +30,11 @@ fn documentos_inventados() {
         assert_eq!(analizar(&pdfium, &leer(nombre), None).unwrap().paginas, paginas, "{nombre}");
     }
 
+    // Firmas: solo las puestas, y también con contraseña
+    for (nombre, firmas) in [("nomina-firmada-es.pdf", 1), ("nomina-es.pdf", 0), ("rebut-javascript-ca.pdf", 0)] {
+        assert_eq!(analizar(&pdfium, &leer(nombre), None).unwrap().firmas, firmas, "{nombre}");
+    }
+
     // 31 páginas: una más que el límite de fábrica
     assert_eq!(Limites::default().comprobar(1, 31), Err(Error::Limite(Limite::Paginas)));
 
@@ -115,6 +120,13 @@ fn documentos_inventados() {
 
     assert_eq!(pasar("largo-31-paginas-es.pdf", &op).err(), Some(Error::Limite(Limite::Paginas)));
 
+    // Sin nada que editar no hay PDF nuevo: escaneado, o ya convertido
+    assert_eq!(pasar("contrato-escaneado-es.pdf", &op).err(), Some(Error::Escaneado));
+    assert_eq!(convertir(&pdfium, &catalogo, &pasar("nomina-es.pdf", &op).unwrap().pdf, &op).err(), Some(Error::SinTexto));
+    // Con alguna página escaneada, se convierte el resto
+    let c = convertir(&pdfium, &catalogo, &con_otra_detras(&pdfium, &leer("nomina-es.pdf"), &leer("rebut-escanejat-ca.pdf")), &op).unwrap();
+    assert!((c.paginas, c.escaneadas) == (2, 1) && c.campos > 40 && c.fidelidad > 0.98);
+
     editor(&pdfium, &pasar("nomina-es.pdf", &op).unwrap());
     aspectos(&pdfium, &catalogo, &pasar("contrato-es.pdf", &op).unwrap().pdf);
 
@@ -143,6 +155,14 @@ fn documentos_inventados() {
         assert_eq!(Editor::abrir(&pdf, None).unwrap().campos, e.campos);
     }
     assert!(Editor::abrir(&leer("nomina-es.pdf"), None).unwrap().campos.is_empty());
+}
+
+/// Las páginas de un PDF y, detrás, las de otro.
+fn con_otra_detras(pdfium: &nucleo::Pdfium, uno: &[u8], otro: &[u8]) -> Vec<u8> {
+    let mut d = pdfium.load_pdf_from_byte_slice(uno, None).unwrap();
+    let o = pdfium.load_pdf_from_byte_slice(otro, None).unwrap();
+    d.pages_mut().append(&o).unwrap();
+    d.save_to_bytes().unwrap()
 }
 
 /// Mover, cambiar de tamaño y borrar campos: se comprueba en el dibujo de la página.

@@ -19,6 +19,17 @@ pub struct Proceso {
     con_fuentes: bool,
 }
 
+/// Para un proceso desde otro hilo.
+pub struct Freno(Arc<Vigia>);
+
+impl Freno {
+    /// Lo que esté haciendo se corta en el momento y da [`Error::Cancelado`].
+    pub fn parar(&self) {
+        self.0.estado().cancelado = true;
+        self.0.hijo.matar();
+    }
+}
+
 /// Cierra el proceso si tarda demasiado.
 struct Vigia {
     hijo: Hijo,
@@ -30,6 +41,7 @@ struct Vigia {
 struct Plazo {
     hasta: Option<Instant>,
     vencido: bool,
+    cancelado: bool,
     terminar: bool,
 }
 
@@ -87,6 +99,10 @@ impl Proceso {
         }
     }
 
+    pub fn freno(&self) -> Freno {
+        Freno(self.vigia.clone())
+    }
+
     pub fn analizar(&mut self, datos: &[u8], clave: Option<&str>) -> Result<Analisis, Error> {
         match self.pedir(&Orden::Analizar { clave: clave.map(str::to_string) }, datos, None, Some(ESPERA))? {
             (Respuesta::Analisis(a), _) => Ok(a),
@@ -112,8 +128,11 @@ impl Proceso {
         match hecho {
             Ok((Respuesta::Error(e), _)) => Err(e),
             Ok(r) => Ok(r),
-            Err(_) if self.vigia.estado().vencido => Err(Error::Limite(Limite::Tiempo)),
-            Err(_) => Err(Error::Detenido),
+            Err(_) => Err(match &*self.vigia.estado() {
+                Plazo { cancelado: true, .. } => Error::Cancelado,
+                Plazo { vencido: true, .. } => Error::Limite(Limite::Tiempo),
+                _ => Error::Detenido,
+            }),
         }
     }
 

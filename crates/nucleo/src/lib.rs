@@ -45,6 +45,10 @@ pub enum Error {
     Cancelado,
     /// El PDF supera uno de los límites de la configuración.
     Limite(Limite),
+    /// Solo hay páginas escaneadas: hace falta reconocer el texto, y eso aún no se hace.
+    Escaneado,
+    /// No hay nada que convertir en campos.
+    SinTexto,
     /// El proceso aislado se ha cerrado a medias.
     Detenido,
     /// No se ha podido crear el proceso aislado. Sin él no se abre ningún PDF.
@@ -79,6 +83,8 @@ impl std::fmt::Display for Error {
             Error::Limite(Limite::Tamano) => write!(f, "el PDF supera el límite de tamaño"),
             Error::Limite(Limite::Paginas) => write!(f, "el PDF supera el límite de páginas"),
             Error::Limite(Limite::Tiempo) => write!(f, "se supera el límite de tiempo"),
+            Error::Escaneado => write!(f, "está escaneado, y los PDF escaneados todavía no se pueden convertir"),
+            Error::SinTexto => write!(f, "no tiene texto que se pueda convertir en campos"),
             Error::Detenido => write!(f, "el PDF ha hecho fallar el proceso que lo lee"),
             Error::SinAislar => write!(f, "no se ha podido crear el proceso aislado y, sin él, no se abre ningún PDF"),
         }

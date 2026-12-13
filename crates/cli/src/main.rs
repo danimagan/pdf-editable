@@ -19,7 +19,7 @@ Opciones:
   --clave              lee de la entrada estándar la contraseña de los PDF que la pidan
   --quitar-clave       el editable de esos PDF sale sin contraseña (por defecto, con la misma)
   --conservar-enlaces  los enlaces siguen abriéndose y su texto no se edita
-  --analizar           solo cuenta las páginas y dice si son digitales o escaneadas
+  --analizar           no convierte: cuenta las páginas, con texto, escaneadas o vacías, y dice si está firmado
   --pdfium <carpeta>   carpeta donde está la biblioteca PDFium
   --fuentes <carpeta>  otra carpeta donde buscar fuentes
   -h, --help           esta ayuda
@@ -129,11 +129,12 @@ fn analisis(taller: &Taller, ruta: &Path, clave: Option<&str>, limites: &Limites
     };
     limites.comprobar(datos.len() as u64, a.paginas.len())?;
     Ok(format!(
-        "{} ({} con texto, {} escaneadas, {} vacías)",
+        "{} ({} con texto, {} escaneadas, {} vacías){}",
         cuenta(a.paginas.len(), "página", "páginas"),
         a.cuantas(Pagina::Digital),
         a.cuantas(Pagina::Escaneada),
-        a.cuantas(Pagina::Vacia)
+        a.cuantas(Pagina::Vacia),
+        if a.firmas > 0 { ", firmado digitalmente" } else { "" }
     ))
 }
 
@@ -152,6 +153,9 @@ fn conversion(
     };
     nucleo::escribir_seguro(destino, &c.pdf)?;
     let mut t = format!("convertido, {}, {}, fidelidad {:.1} %", cuenta(c.paginas, "página", "páginas"), cuenta(c.campos, "campo", "campos"), c.fidelidad * 100.0);
+    if c.escaneadas > 0 {
+        t += &format!(", {} sin convertir", cuenta(c.escaneadas, "página escaneada", "páginas escaneadas"));
+    }
     if c.letras_fijas > 0 {
         t += &format!(", {} de {} letras sin poder editarse", c.letras_fijas, c.letras);
     }

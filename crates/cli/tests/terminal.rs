@@ -22,6 +22,10 @@ fn convierte_los_documentos_inventados() {
     assert!(linea("nomina-protegida-es.pdf").contains("contraseña"), "{dicho}");
     assert!(linea("falso.pdf").contains("no es un PDF"), "{dicho}");
     assert!(linea("nomina-firmada-es.pdf").contains("sin la firma digital"), "{dicho}");
+    for n in ["contrato-escaneado-es", "rebut-escanejat-ca"] {
+        assert!(linea(&format!("{n}.pdf")).contains("está escaneado"), "{dicho}");
+        assert!(!carpeta.join(format!("{n}-editable.pdf")).exists());
+    }
     for n in ["contrato-es", "nomina-es", "rebut-ca"] {
         let l = linea(&format!("{n}.pdf"));
         assert!(l.starts_with("convertido") && !l.contains(" 0 campos"), "{l}");

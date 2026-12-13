@@ -141,6 +141,7 @@ pub fn preparar_con(v: &VentanaEditor, taller: Option<Taller>) -> Control {
             al_cerrar.preguntar(Pendiente::Cerrar);
             CloseRequestResponse::KeepWindowShown
         } else {
+            al_cerrar.soltar();
             CloseRequestResponse::HideWindow
         }
     });
@@ -201,11 +202,6 @@ fn en_caja(t: &str, i: i32) -> String {
         }
     }
     sal
-}
-
-/// Las carpetas de fuentes de Windows. En desarrollo se puede añadir otra con `PDF_EDITABLE_FUENTES`.
-fn carpetas_de_fuentes() -> Vec<PathBuf> {
-    Catalogo::carpetas_del_sistema().into_iter().chain(std::env::var_os("PDF_EDITABLE_FUENTES").map(PathBuf::from)).collect()
 }
 
 fn nombre_de(ruta: &Path) -> String {
@@ -577,7 +573,7 @@ impl Control {
     /// El documento abierto y las fuentes del equipo, que se leen la primera vez que hacen falta.
     fn con_estado(&self, hacer: impl FnOnce(&mut Sesion, &Catalogo)) {
         if let Estado { sesion: Some(s), catalogo, .. } = &mut *self.estado.borrow_mut() {
-            hacer(s, catalogo.get_or_insert_with(|| Catalogo::leer(&carpetas_de_fuentes())));
+            hacer(s, catalogo.get_or_insert_with(|| Catalogo::leer(&crate::carpetas_de_fuentes())));
         }
     }
 
@@ -721,6 +717,7 @@ impl Control {
         match pendiente {
             Some(Pendiente::Abrir(r)) => self.abrir_con(r, None),
             Some(Pendiente::Cerrar) => {
+                self.soltar();
                 let _ = self.ver().hide();
             }
             None => {}
@@ -772,6 +769,11 @@ impl Control {
     /// pueden ser del usuario.
     pub fn limpiar_al_guardar(&self, si: bool) {
         self.estado.borrow_mut().limpiar = si;
+    }
+
+    /// Al cerrar la ventana: se cierra también el proceso que tiene el PDF.
+    fn soltar(&self) {
+        self.estado.borrow_mut().sesion = None;
     }
 
     /// Qué archivo está abierto.

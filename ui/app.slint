@@ -1,0 +1,194 @@
+// Las dos ventanas de «PDF Editable»: la principal, que convierte, y la del editor de campos.
+
+import { Button, LineEdit, Palette } from "std-widgets.slint";
+import { Dialogo, Estilo } from "estilo.slint";
+import { Ajustes, Archivo, Pantalla } from "tipos.slint";
+import { PantallaInicio } from "pantallas/inicio.slint";
+import { PantallaLista } from "pantallas/lista.slint";
+import { PantallaConvirtiendo } from "pantallas/convirtiendo.slint";
+import { PantallaResumen } from "pantallas/resumen.slint";
+import { PantallaConfiguracion } from "pantallas/configuracion.slint";
+import { PantallaAcerca } from "pantallas/acerca.slint";
+
+export * from "editor.slint";
+export { Ajustes, Archivo, Pantalla }
+export { Estado } from "tipos.slint";
+
+export component Ventana inherits Window {
+    title: "PDF Editable";
+    background: Estilo.fondo;
+    default_font_size: Estilo.letra_cuerpo;
+    preferred_width: 800px * max(1, Estilo.escala_texto);
+    preferred_height: 620px * max(1, Estilo.escala_texto);
+    min_width: 560px;
+    min_height: 480px;
+
+    in_out property <Pantalla> pantalla: Pantalla.inicio;
+    // De dónde se llegó a Configuración, para volver allí
+    property <Pantalla> anterior: Pantalla.inicio;
+    in_out property <Ajustes> ajustes;
+    in property <string> version;
+    /// El tamaño del texto de Windows, en %.
+    in property <int> tamano_sistema: 100;
+    in property <string> mensaje;
+    in property <bool> buscando;
+    in property <bool> arrastrando;
+
+    in property <[Archivo]> archivos;
+    in property <int> convertibles;
+    in property <bool> revisando;
+    in property <string> nota;
+    in property <int> hechos;
+    in property <bool> cancelando;
+    in property <int> convertidos;
+    in property <bool> cancelado;
+
+    // Contraseña: de qué PDF, o vacío si no se pide ninguna
+    in_out property <string> clave_de;
+    in property <bool> clave_mala;
+    in property <bool> comprobando_clave;
+
+    /// Mientras se convierte, en Configuración y en Acerca de no se puede soltar nada.
+    out property <bool> admite_soltar: (root.pantalla == Pantalla.inicio || root.pantalla == Pantalla.lista || root.pantalla == Pantalla.resumen) && root.clave_de == "";
+
+    callback elegir_pdf();
+    callback elegir_carpeta();
+    callback editar_otro();
+    callback vaciar();
+    callback quitar(int);
+    callback pedir_clave(int);
+    callback dar_clave(string);
+    callback dejar_clave();
+    callback forzar(int);
+    callback convertir();
+    callback cancelar();
+    callback editar(int);
+    callback abrir(int);
+    callback abrir_carpeta();
+    callback ajustes_cambiados();
+    callback abrir_enlace(string);
+
+    function aplicar() {
+        Palette.color_scheme = root.ajustes.tema == 1 ? ColorScheme.light : root.ajustes.tema == 2 ? ColorScheme.dark : ColorScheme.unknown;
+        Estilo.escala_texto = (root.ajustes.tamano_texto > 0 ? root.ajustes.tamano_texto : root.tamano_sistema) / 100;
+    }
+    init => { root.aplicar(); atajos.focus(); }
+    changed ajustes => { root.aplicar(); }
+    changed tamano_sistema => { root.aplicar(); }
+    // Al cambiar de pantalla desaparece lo que tenía el foco: sin esto, los atajos dejarían de ir
+    changed pantalla => { atajos.focus(); }
+    changed clave_de => { if (root.clave_de == "") { atajos.focus(); } }
+
+    // Cambia en cada RePág (negativo) o AvPág (positivo), y la pantalla que se ve se desplaza
+    property <int> paso_pagina;
+    function configurar() { root.anterior = root.pantalla; root.pantalla = Pantalla.configuracion; }
+
+    // Ctrl+O, elegir PDF; Ctrl+Mayús+O, carpeta; Ctrl+«,», Configuración; Esc, volver
+    atajos := FocusScope {
+        key_pressed(e) => {
+            if (root.clave_de != "") { return reject; }
+            if (e.modifiers.control && (e.text == "o" || e.text == "O")) {
+                if (root.admite_soltar) {
+                    if (e.modifiers.shift) { root.elegir_carpeta(); } else { root.elegir_pdf(); }
+                }
+                return accept;
+            }
+            if (e.modifiers.control && e.text == ",") {
+                if (root.admite_soltar) { root.configurar(); }
+                return accept;
+            }
+            if (e.text == Key.PageUp || e.text == Key.PageDown) {
+                root.paso_pagina = (e.text == Key.PageDown ? 1 : -1) * (abs(root.paso_pagina) + 1);
+                return accept;
+            }
+            if (e.text == Key.Escape) {
+                if (root.pantalla == Pantalla.configuracion) { root.pantalla = root.anterior; return accept; }
+                if (root.pantalla == Pantalla.acerca) { root.pantalla = Pantalla.configuracion; return accept; }
+            }
+            return reject;
+        }
+
+        VerticalLayout {
+            if root.pantalla == Pantalla.inicio : PantallaInicio {
+                arrastrando: root.arrastrando;
+                buscando: root.buscando;
+                mensaje: root.mensaje;
+                elegir_pdf => { root.elegir_pdf(); }
+                elegir_carpeta => { root.elegir_carpeta(); }
+                editar => { root.editar_otro(); }
+                configuracion => { root.configurar(); }
+            }
+            if root.pantalla == Pantalla.lista : PantallaLista {
+                archivos: root.archivos;
+                convertibles: root.convertibles;
+                revisando: root.revisando || root.buscando;
+                arrastrando: root.arrastrando;
+                nota: root.nota;
+                paso_pagina: root.paso_pagina;
+                atras => { root.vaciar(); }
+                configuracion => { root.configurar(); }
+                quitar(i) => { root.quitar(i); }
+                pedir_clave(i) => { root.pedir_clave(i); }
+                forzar(i) => { root.forzar(i); }
+                elegir_pdf => { root.elegir_pdf(); }
+                elegir_carpeta => { root.elegir_carpeta(); }
+                convertir => { root.convertir(); }
+            }
+            if root.pantalla == Pantalla.convirtiendo : PantallaConvirtiendo {
+                archivos: root.archivos;
+                hechos: root.hechos;
+                cancelando: root.cancelando;
+                paso_pagina: root.paso_pagina;
+                cancelar => { root.cancelar(); }
+            }
+            if root.pantalla == Pantalla.resumen : PantallaResumen {
+                archivos: root.archivos;
+                convertidos: root.convertidos;
+                cancelado: root.cancelado;
+                paso_pagina: root.paso_pagina;
+                editar(i) => { root.editar(i); }
+                abrir(i) => { root.abrir(i); }
+                abrir_carpeta => { root.abrir_carpeta(); }
+                inicio => { root.vaciar(); }
+                configuracion => { root.configurar(); }
+            }
+            if root.pantalla == Pantalla.configuracion : PantallaConfiguracion {
+                ajustes <=> root.ajustes;
+                tamano_sistema: root.tamano_sistema;
+                version: root.version;
+                paso_pagina: root.paso_pagina;
+                cambiados => { root.ajustes_cambiados(); }
+                atras => { root.pantalla = root.anterior; }
+                acerca_de => { root.pantalla = Pantalla.acerca; }
+            }
+            if root.pantalla == Pantalla.acerca : PantallaAcerca {
+                version: root.version;
+                paso_pagina: root.paso_pagina;
+                atras => { root.pantalla = Pantalla.configuracion; }
+                abrir_enlace(e) => { root.abrir_enlace(e); }
+            }
+        }
+    }
+
+    if root.clave_de != "" : Dialogo {
+        titulo: "PDF con contraseña";
+        texto: root.clave_mala ? "Contraseña incorrecta. Vuelve a escribirla." : "Escribe la contraseña de «" + root.clave_de + "». No se guarda.";
+        clave := LineEdit {
+            input_type: password;
+            placeholder_text: "Contraseña";
+            accessible_label: "Contraseña";
+            init => { self.focus(); }
+            accepted(t) => { if (!root.comprobando_clave) { root.dar_clave(t); } }
+            key_pressed(e) => {
+                if (e.text == Key.Escape) { root.dejar_clave(); return accept; }
+                return reject;
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            Button { text: "Cancelar"; clicked => { root.dejar_clave(); } }
+            Button { text: "Aceptar"; primary: true; enabled: !root.comprobando_clave; clicked => { root.dar_clave(clave.text); } }
+        }
+    }
+}

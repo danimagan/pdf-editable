@@ -1,0 +1,76 @@
+// Convirtiendo: por dónde va y Cancelar.
+
+import { Button, ListView, ProgressIndicator } from "std-widgets.slint";
+import { BarraSuperior, Capa, Estilo, Iconos } from "../estilo.slint";
+import { Archivo, Desplazar, FilaArchivo } from "../tipos.slint";
+
+export component PantallaConvirtiendo {
+    in property <[Archivo]> archivos;
+    in property <int> hechos;
+    in property <bool> cancelando;
+    in property <int> paso_pagina;
+    changed paso_pagina => {
+        lista.content_y = Desplazar.pagina(lista.content_y, lista.visible_height, lista.content_height, root.paso_pagina > 0);
+    }
+    // El que se convierte, siempre a la vista
+    changed hechos => {
+        let alto = lista.content_height / max(1, root.archivos.length);
+        lista.content_y = min(0px, max(lista.visible_height - lista.content_height, lista.visible_height / 2 - alto * (root.hechos + 0.5)));
+    }
+    callback cancelar();
+
+    property <int> total: root.archivos.length;
+    property <string> por_donde: root.cancelando ? "Cancelando…" : "Archivo " + min(root.hechos + 1, root.total) + " de " + root.total;
+
+    VerticalLayout {
+        BarraSuperior { titulo: "Convirtiendo"; }
+        VerticalLayout {
+            vertical_stretch: 0;
+            padding_left: Estilo.margen;
+            padding_right: Estilo.margen;
+            padding_bottom: 16px;
+            spacing: 8px;
+            accessible_role: progress_indicator;
+            accessible_label: root.por_donde;
+            accessible_value: root.hechos;
+            accessible_value_maximum: root.total;
+            Text {
+                text: root.por_donde;
+                font_size: Estilo.letra_subtitulo;
+                font_weight: Estilo.peso_fuerte;
+                color: Estilo.texto;
+            }
+            ProgressIndicator {
+                // Con uno solo no hay nada que contar
+                indeterminate: root.total == 1;
+                progress: root.hechos / max(1, root.total);
+            }
+        }
+        HorizontalLayout {
+            padding_left: Estilo.margen;
+            padding_right: Estilo.margen;
+            vertical_stretch: 1;
+            Capa {
+                lista := ListView {
+                    for archivo[i] in root.archivos : FilaArchivo {
+                        archivo: archivo;
+                        ultima: i == root.archivos.length - 1;
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            alignment: end;
+            padding_right: Estilo.margen;
+            padding_top: 12px;
+            padding_bottom: 16px;
+            Button {
+                icon: Iconos.cerrar;
+                colorize_icon: true;
+                text: "Cancelar";
+                enabled: !root.cancelando;
+                clicked => { root.cancelar(); }
+            }
+        }
+    }
+}

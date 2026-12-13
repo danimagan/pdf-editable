@@ -1,14 +1,14 @@
 # 🧭 PDF Editable: instrucciones para Claude Code
 
-App para Windows 10 y 11 (64 bits), en [Rust](https://github.com/rust-lang/rust), que convertirá PDF digitales en español o catalán en PDF con el texto editable: cada línea, un campo de formulario. En desarrollo: la orden de terminal ya convierte. Los escaneados se reconocen, pero salen sin campos: quedan para después de la 1.0.0. El estado por fases está en `README.md`.
+App para Windows 10 y 11 (64 bits), en [Rust](https://github.com/rust-lang/rust), que convertirá PDF digitales en español o catalán en PDF con el texto editable: cada línea, un campo de formulario. En desarrollo: la ventana y la orden de terminal ya convierten. Los escaneados se detectan y dan error, sin crear archivo: quedan para después de la 1.0.0. El estado por fases está en `README.md`.
 
 | Ruta | Qué es |
 |---|---|
 | `crates/nucleo` | Biblioteca que hace la conversión. Sin interfaz ni red |
 | `crates/aislado` | Abre cada PDF en otro proceso sin permisos: el mismo ejecutable, que se lanza a sí mismo con `--aislado` |
 | `crates/cli` | Ejecutable de terminal `pdf-editable` |
-| `crates/app` | Ventana del editor de campos, con [Slint](https://github.com/slint-ui/slint). En desarrollo: aún no convierte |
-| `ui` | Pantallas `.slint` de esa ventana, su estilo y sus iconos |
+| `crates/app` | La app con ventanas, `pdf-editable-app`, con [Slint](https://github.com/slint-ui/slint): la principal, que convierte, y la del editor de campos |
+| `ui` | `app.slint` (ventana principal), `pantallas/` (las suyas), `editor.slint`, `tipos.slint` (lo que comparten las pantallas), `estilo.slint` e iconos |
 | `tests/corpus` | PDF inventados y su `SHA256SUMS`, los únicos que admite el control de privacidad |
 | `herramientas` | Recursos, corpus, control de privacidad y hooks de git |
 
@@ -39,6 +39,15 @@ App para Windows 10 y 11 (64 bits), en [Rust](https://github.com/rust-lang/rust)
 | `windows.rs` | El aislamiento: AppContainer estricto (LPAC), sin red ni archivos, con 2 GB de memoria como mucho |
 | `desarrollo.rs` | En WSL: otro proceso, pero **sin aislar** |
 
+| Módulo de `crates/app/src` | Qué hace |
+|---|---|
+| `main.rs` | Los argumentos: `[<pdf \| carpeta>...]` añade a la lista; `--editar [<pdf>]` abre solo el editor |
+| `principal.rs` | La ventana principal, lo que se suelta en ella y las ventanas del editor que abre |
+| `trabajo.rs` | La lista: revisa los PDF, los convierte en otro hilo y escribe lo que dice cada fila |
+| `ajustes.rs` | La configuración, en `%APPDATA%\PDF Editable\config.toml` |
+| `sistema.rs` | Lo que se pide a Windows: abrir archivos y carpetas, y el tamaño del texto |
+| `editor.rs` | La ventana del editor de campos |
+
 ## ⚙️ Órdenes
 
 [WSL](https://github.com/microsoft/WSL) es solo el equipo de desarrollo: ahí las pruebas usan el [PDFium](https://pdfium.googlesource.com/pdfium/) de `herramientas/recursos.sh linux-x64`. En Windows ([Git Bash](https://github.com/git-for-windows/git)) y en la CI, el de `win-x64`.
@@ -53,11 +62,12 @@ python3 -I herramientas/control_privacidad.py indice   # también: historial, pr
 herramientas/crear-corpus.sh              # solo si cambia el corpus
 ```
 
-- **Fuentes:** en WSL hay que indicarlas, porque solo se buscan en las carpetas de Windows; sin ellas salen 0 campos.
+- **Fuentes:** en WSL hay que indicarlas, porque solo se buscan en las carpetas de Windows; sin ellas no sale ningún campo y la conversión da el error de «no tiene texto».
 - **`medir`:** solo imprime números (campos, fidelidad, letras fijas y su motivo, tiempo), nunca texto ni nombres.
 - **Convertir:** siempre sobre una copia del corpus en una carpeta temporal, porque los `-editable.pdf` se crean junto al original.
-- **Errores esperados:** con el corpus entero, el PDF protegido y el de 31 páginas tienen que fallar.
+- **Errores esperados:** con el corpus entero, tienen que fallar el PDF protegido, el de 31 páginas y los dos escaneados.
 - **Terminal:** `crates/cli/tests/terminal.rs` prueba la orden entera sobre una copia del corpus.
+- **Ventanas:** `crates/app/tests/conversion.rs` recorre la principal, sin pantalla, y `crates/app/tests/ventana.rs`, el editor. Con `CAPTURAS=<carpeta>` guardan imágenes.
 - **Aislamiento:** `crates/aislado/tests/aislamiento.rs` intenta leer, escribir, conectarse… desde dentro. Solo comprueba algo en Windows; en WSL pasa sin hacer nada. Para probarlo desde WSL, se compila con [cargo-xwin](https://github.com/rust-cross/cargo-xwin) y se ejecuta el `.exe` en una carpeta de `C:`, con `PDF_EDITABLE_PDFIUM` apuntando a la carpeta de `pdfium.dll`:
 
 ```bash
@@ -80,6 +90,7 @@ AR_x86_64_pc_windows_msvc=llvm-ar-21 cargo xwin test --no-run --target x86_64-pc
 > No leas documentos personales ni menciones su contenido. Trabaja solo con los inventados de `tests/corpus`.
 
 - **Los PDF, siempre en el proceso aislado:** la app y la terminal usan `aislado`, nunca `nucleo::Editor`, `nucleo::convertir` ni `cargar_pdfium` directamente. No hay modo sin aislamiento: si no se puede crear, el PDF no se abre.
+- **Identidad del AppContainer:** se registra solo cuando falta, porque registrarla mientras se lanzan otros procesos los hace fallar.
 - **Tipos que pasan de un proceso a otro:** las variantes con `#[serde(skip)]` van al final del `enum`; si no, las de detrás cambian de número por el camino.
 - **PDF de prueba nuevos:** siempre con `herramientas/crear-corpus.sh`, que necesita [Chrome](https://www.google.com/chrome/) y [OpenSSL](https://github.com/openssl/openssl) y actualiza `SHA256SUMS`. Los que salen de una página web parten de `herramientas/corpus/*.html`; los demás, de `crates/nucleo/examples/corpus.rs`.
 - **Datos inventados:** con ceros (`00000000T`, `ES00 0000 0000 0000 0000 0000`, `900 000 000`, `pruebas@example.com`) para no hacer saltar el control de privacidad.

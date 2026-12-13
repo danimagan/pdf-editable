@@ -16,9 +16,13 @@ path = "src/main.rs"
 [dependencies]
 nucleo = { path = "../nucleo" }
 aislado = { path = "../aislado" }
-slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "renderer-femtovg", "renderer-software", "backend-winit", "accessibility", "raw-window-handle-06"] }
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "renderer-femtovg", "renderer-software", "backend-winit", "accessibility", "raw-window-handle-06", "unstable-winit-030"] }
 # Diálogos del sistema para abrir y guardar
 rfd = "0.18"
+
+# Abrir archivos con su programa y leer el tamaño del texto
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_Registry"] }
 
 [dev-dependencies]
 image = { version = "0.25", default-features = false, features = ["png"] }

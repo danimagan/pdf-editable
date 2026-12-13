@@ -1,0 +1,105 @@
+// Lo que comparten las pantallas de la ventana principal.
+
+import { Estilo, Iconos } from "estilo.slint";
+
+export enum Pantalla { inicio, lista, convirtiendo, resumen, configuracion, acerca }
+
+export enum Estado {
+    // En la lista previa
+    revisando, listo, firmado, protegido, limite, escaneado, ya_existe,
+    // Mientras se convierte
+    en_espera, convirtiendo,
+    // En el resumen
+    convertido, revisar, error,
+}
+
+/// Una fila de la lista. Los textos los pone Rust.
+export struct Archivo { nombre: string, carpeta: string, estado: Estado, detalle: string }
+
+/// Los índices siguen el orden de cada lista desplegable.
+export struct Ajustes {
+    max_paginas: int,          // 0, sin límite
+    enlaces_editables: bool,
+    mantener_clave: bool,
+    si_existe: int,            // 0 dejarlo · 1 sustituirlo · 2 crear otro con un número
+    subcarpetas: bool,
+    abrir_carpeta: bool,
+    limpiar_al_guardar: bool,
+    tema: int,                 // 0 sistema · 1 claro · 2 oscuro
+    tamano_texto: int,         // 0 el del sistema · si no, el porcentaje (80-225)
+}
+
+export global Estados {
+    public pure function icono(e: Estado) -> image {
+        if (e == Estado.firmado) { return Iconos.firmado; }
+        if (e == Estado.protegido) { return Iconos.candado; }
+        if (e == Estado.limite || e == Estado.revisar) { return Iconos.aviso; }
+        if (e == Estado.escaneado) { return Iconos.escaneado; }
+        if (e == Estado.ya_existe) { return Iconos.info; }
+        if (e == Estado.revisando || e == Estado.en_espera) { return Iconos.en_espera; }
+        if (e == Estado.convirtiendo) { return Iconos.convirtiendo; }
+        if (e == Estado.convertido) { return Iconos.correcto; }
+        if (e == Estado.error) { return Iconos.error; }
+        return Iconos.pdf;
+    }
+    public pure function color(e: Estado) -> brush {
+        if (e == Estado.protegido || e == Estado.limite || e == Estado.escaneado || e == Estado.revisar) { return Estilo.aviso; }
+        if (e == Estado.convertido) { return Estilo.exito; }
+        if (e == Estado.error) { return Estilo.error; }
+        if (e == Estado.listo || e == Estado.firmado || e == Estado.convirtiendo) { return Estilo.acento; }
+        return Estilo.neutro;
+    }
+}
+
+/// RePág y AvPág en las listas. `y` es el desplazamiento (0 o negativo). Se avanza casi una pantalla, para no perder el hilo.
+export global Desplazar {
+    pure public function pagina(y: length, visible: length, contenido: length, abajo: bool) -> length {
+        return abajo ? max(y - visible * 0.9, min(0px, visible - contenido)) : min(0px, y + visible * 0.9);
+    }
+}
+
+/// El nombre y lo que se sabe de un PDF. Los botones de cada pantalla van a la derecha.
+export component FilaArchivo {
+    in property <Archivo> archivo;
+    in property <bool> ultima;
+    min_height: 60px;
+    accessible_role: list_item;
+    accessible_label: root.archivo.nombre + ". " + root.archivo.detalle;
+    VerticalLayout {
+        HorizontalLayout {
+            padding_left: 16px;
+            padding_right: 8px;
+            padding_top: 8px;
+            padding_bottom: 8px;
+            spacing: 14px;
+            Image {
+                cross_axis_self_alignment: center;
+                width: 20px;
+                source: Estados.icono(root.archivo.estado);
+                colorize: Estados.color(root.archivo.estado);
+            }
+            VerticalLayout {
+                alignment: center;
+                spacing: 2px;
+                horizontal_stretch: 1;
+                nombre := Text {
+                    text: root.archivo.nombre;
+                    font_size: Estilo.letra_cuerpo;
+                    color: Estilo.texto;
+                    overflow: elide;
+                    // La carpeta, para distinguir dos con el mismo nombre
+                    TouchArea { }
+                    Tooltip { text: @markdown("\{root.archivo.carpeta}"); }
+                }
+                Text {
+                    text: root.archivo.detalle;
+                    font_size: Estilo.letra_secundaria;
+                    color: root.archivo.estado == Estado.error ? Estilo.error : Estilo.texto_secundario;
+                    wrap: word_wrap;
+                }
+            }
+            @children
+        }
+        if !root.ultima : Rectangle { height: 1px; background: Estilo.separador; }
+    }
+}

@@ -8,7 +8,7 @@ Aplicación para Windows que convertirá tus PDF en otros cuyo texto podrás **c
 
 > ⚠️ **En desarrollo**
 >
-> Todavía **no hay nada que descargar ni una aplicación con ventana**. Desde la terminal ya se convierten los PDF digitales; los escaneados se reconocen, pero salen igual que estaban, sin texto editable: quedan para después de la versión 1.0.0.
+> Todavía **no hay nada que descargar**. La aplicación ya convierte los PDF digitales, con su ventana y desde la terminal, pero de momento hay que compilarla. Los PDF escaneados se detectan y no se convierten: quedan para después de la versión 1.0.0.
 
 ## ✨ Qué hará
 
@@ -20,6 +20,23 @@ Aplicación para Windows que convertirá tus PDF en otros cuyo texto podrás **c
 | **Edición** | Cada línea de texto será un campo de formulario, que crece hasta el texto vecino o el borde de su recuadro. El texto justificado conserva su espaciado |
 | **Letra al editar** | La misma, si la fuente está en el equipo. Si no, las letras que trae el PDF y, solo para las que falten, las de una parecida. Si trae muy pocas o la licencia de la fuente no permite editar, una parecida entera |
 
+## 🖥️ Cómo se usa
+
+1. **Suelta** en la ventana uno o varios PDF, o carpetas. También puedes elegirlos con los botones.
+2. **Revisa la lista:** dice qué se puede convertir y qué no.
+3. Pulsa **Convertir**. Puedes cancelar en cualquier momento.
+4. En el resumen, **Abrir** muestra el PDF editable y **Editar** lo abre en el editor de campos, donde se cambian el texto, la letra y los colores, y se mueven, estiran o borran los campos.
+
+| En la lista | Qué pasa |
+|---|---|
+| 🔑 Protegido con contraseña | Se convierte si la escribes en **Contraseña…**. No se guarda |
+| 📚 Más de 30 páginas | Se convierte si pulsas **Convertir igualmente** |
+| ✍️ Firmado digitalmente | Se convierte, pero la copia pierde la firma |
+| 📄 Ya tiene su editable | Se deja como está |
+| 🖼️ Escaneado o sin texto | No se convierte |
+
+En **Configuración** se cambian el límite de páginas, qué hacer con los enlaces, la contraseña y los editables que ya existen, si se incluyen las subcarpetas, el tema y el tamaño del texto, entre otras cosas.
+
 ## 🚦 Estado
 
 | Fase | Estado |
@@ -28,7 +45,7 @@ Aplicación para Windows que convertirá tus PDF en otros cuyo texto podrás **c
 | Base: repositorio, pruebas y control de privacidad | ✅ Hecha |
 | PDF digitales | ⏳ En curso |
 | Tipografía | ⏳ En curso |
-| Aplicación con ventana | ⏳ En curso |
+| Aplicación con ventana: la conversión, la configuración y el editor están programados; falta probar la conversión a mano | ⏳ En curso |
 | Seguridad: los PDF ya se abren en un proceso aislado; faltan las pruebas con PDF deformados y la auditoría | ⏳ En curso |
 | Publicación de la versión 1.0.0 | ⚪ Pendiente |
 | PDF escaneados | ⚪ Después de la 1.0.0 |
@@ -39,7 +56,7 @@ Aplicación para Windows que convertirá tus PDF en otros cuyo texto podrás **c
 - **Columnas alineadas a la derecha:** los importes y otros textos así crecen hacia la izquierda.
 - **Símbolos:** los que no se podrían volver a escribir se quedan fijos; el resto de la línea sí se edita.
 - **Enlaces (web, correo, teléfono):** se editan o se borran como cualquier otro texto, pero en el editable ya no abren nada. El subrayado se conserva.
-- **Escaneados:** la versión 1.0.0 no los convertirá. Más adelante sí, con una letra muy parecida a la original, no idéntica.
+- **Escaneados:** la versión 1.0.0 no los convertirá: avisa y no crea ningún archivo. Si solo lo son algunas páginas, esas se quedan como están y se convierte el resto. Más adelante sí se convertirán, con una letra muy parecida a la original, no idéntica.
 - **PDF firmados digitalmente:** la copia editable pierde la firma y no vale como documento firmado. El original la conserva.
 
 ## 🔒 Seguridad
@@ -54,7 +71,8 @@ Un PDF puede venir manipulado para atacar al programa que lo abre. Por eso, tant
 
 - **Siempre activo:** si Windows no deja crear ese proceso, el PDF no se abre.
 - **Al convertir:** el editable sale sin JavaScript, adjuntos ni acciones peligrosas, como abrir programas.
-- **Lo que deja en tu equipo:** una carpeta que Windows reserva a ese proceso, la única donde puede escribir (`%LOCALAPPDATA%\Packages\danimagan.pdf-editable.aislado`). Si usas la aplicación desde una carpeta de red o algunas memorias USB, también una copia de sus archivos en `%LOCALAPPDATA%\PDF Editable\aislado`.
+- **Al guardar desde el editor:** esa misma limpieza es opcional y viene apagada. Se activa en **Configuración**.
+- **Lo que deja en tu equipo:** la configuración (`%APPDATA%\PDF Editable\config.toml`), sin contraseñas ni nombres de documentos, y una carpeta que Windows reserva a ese proceso, la única donde puede escribir (`%LOCALAPPDATA%\Packages\danimagan.pdf-editable.aislado`). Si usas la aplicación desde una carpeta de red o algunas memorias USB, también una copia de sus archivos en `%LOCALAPPDATA%\PDF Editable\aislado`.
 
 > ⚠️ **Aviso**
 >
@@ -71,6 +89,18 @@ herramientas/recursos.sh win-x64                   # descarga PDFium y comprueba
 cargo test --workspace
 ```
 
+## 🪟 Abrir la ventana
+
+```bash
+export PDF_EDITABLE_PDFIUM=recursos/win-x64
+cargo run --release -p pdf-editable-app
+```
+
+| Orden | Qué hace |
+|---|---|
+| `pdf-editable-app [<pdf \| carpeta>...]` | Abre la ventana, con esos PDF o carpetas ya en la lista |
+| `pdf-editable-app --editar [<pdf>]` | Abre solo el editor de campos |
+
 ## ▶️ Convertir desde la terminal
 
 Una carpeta entera, con una copia de los documentos de prueba:
@@ -84,9 +114,10 @@ Parte de lo que responde:
 
 ```text
 contrato-es.pdf: convertido, 2 páginas, 53 campos, fidelidad 100.0 %
-contrato-escaneado-es.pdf: convertido, 2 páginas, 0 campos, fidelidad 100.0 %
+contrato-escaneado-es.pdf: está escaneado, y los PDF escaneados todavía no se pueden convertir
 largo-31-paginas-es.pdf: el PDF supera el límite de páginas
 nomina-es.pdf: convertido, 1 página, 51 campos, fidelidad 99.9 %
+nomina-firmada-es.pdf: convertido, 1 página, 51 campos, fidelidad 99.9 %, sin la firma digital
 nomina-protegida-es.pdf: el PDF está protegido con contraseña
 ```
 
@@ -97,11 +128,12 @@ nomina-protegida-es.pdf: el PDF está protegido con contraseña
 | `--quitar-clave` | El editable de esos PDF sale sin contraseña |
 | `--max-paginas <n>` | Páginas como mucho: 30 por defecto; 0 = sin límite |
 | `--conservar-enlaces` | Los enlaces siguen abriéndose, pero su texto no se edita |
-| `--analizar` | No convierte: cuenta las páginas y dice si son digitales o escaneadas |
+| `--analizar` | No convierte: cuenta las páginas con texto, escaneadas y vacías, y dice si el PDF está firmado digitalmente |
 
 Con `--help` salen todas.
 
 - **Fidelidad:** cada conversión se compara con el original, dibujando los dos con [PDFium](https://pdfium.googlesource.com/pdfium/). El porcentaje es el de la página que peor sale. Si un campo no se ve igual, ese texto se deja como estaba, sin editar. Si quedan letras sin poder editarse, la respuesta dice cuántas.
+- **Escaneados y PDF sin texto:** dan error y no crean ningún archivo. Si solo algunas páginas son escaneadas, la respuesta dice cuántas quedan sin convertir.
 - **Contraseña:** si el PDF la pide para abrirse, el editable conserva la misma, salvo con `--quitar-clave`.
 
 ## 🧩 Bibliotecas
@@ -115,10 +147,10 @@ Con `--help` salen todas.
 | [write-fonts](https://github.com/googlefonts/fontations) y [kurbo](https://github.com/linebender/kurbo) | Completar las fuentes que el PDF trae recortadas |
 | [image](https://github.com/image-rs/image) | Comparar el dibujo del original y el del editable |
 | [getrandom](https://github.com/rust-random/getrandom) | Generar las claves de cifrado |
-| [windows-sys](https://github.com/microsoft/windows-rs) | Crear en Windows el proceso aislado |
+| [windows-sys](https://github.com/microsoft/windows-rs) | Crear en Windows el proceso aislado, abrir archivos con su programa y leer el tamaño del texto |
 | [serde](https://github.com/serde-rs/serde) y [postcard](https://github.com/jamesmunns/postcard) | Pasar datos entre la aplicación y ese proceso |
-| [Slint](https://github.com/slint-ui/slint) | La ventana, en desarrollo |
-| [rfd](https://github.com/PolyMeilex/rfd) | Elegir el archivo que se abre, en la ventana |
+| [Slint](https://github.com/slint-ui/slint) | La ventana |
+| [rfd](https://github.com/PolyMeilex/rfd) | Elegir archivos y carpetas en la ventana |
 | [Fluent System Icons](https://github.com/microsoft/fluentui-system-icons) | Los iconos de la ventana |
 
 ## 🔒 Documentos de prueba y privacidad

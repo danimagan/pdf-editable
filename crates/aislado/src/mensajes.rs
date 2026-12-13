@@ -118,7 +118,7 @@ mod tests {
     #[test]
     fn los_errores_llegan_iguales() {
         use Error::*;
-        let todos = [SinPdfium, NoEsPdf, Protegido, ClaveIncorrecta, PdfDanado, Cancelado, Limite(L::Tamano), Limite(L::Paginas), Limite(L::Tiempo), Detenido, SinAislar];
+        let todos = [SinPdfium, NoEsPdf, Protegido, ClaveIncorrecta, PdfDanado, Cancelado, Limite(L::Tamano), Limite(L::Paginas), Limite(L::Tiempo), Escaneado, SinTexto, Detenido, SinAislar];
         for e in todos {
             let mut c = eco("errores", |c| c.enviar(&Respuesta::Error(e.clone()), b"detras").unwrap());
             let (r, datos) = c.recibir::<Respuesta>().unwrap();

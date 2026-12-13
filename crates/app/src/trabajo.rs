@@ -1,0 +1,664 @@
+//! Los PDF que se van a convertir: se revisan al añadirlos, se convierten en otro hilo y se cuenta qué ha salido.
+//!
+//! Los hilos no tocan la ventana: le mandan lo que ha pasado con [`en_la_ventana`].
+
+use crate::{Ajustes, Archivo, Estado, Pantalla, Ventana, ajustes};
+use aislado::{Freno, Proceso, Taller};
+use nucleo::{Analisis, Catalogo, Convertido, Error, Limite, Limites, Opciones, Pagina};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// Cuántos PDF se revisan a la vez.
+const REVISORES: usize = 3;
+/// Por debajo se pide que se revise el resultado.
+const FIDELIDAD_MINIMA: f64 = 0.98;
+
+struct Entrada {
+    id: u64,
+    ruta: PathBuf,
+    /// La ruta sin enlaces ni rodeos, para no repetir.
+    real: PathBuf,
+    /// La contraseña, ya comprobada. Se olvida al terminar.
+    clave: Option<String>,
+    /// Se convierte aunque pase del límite de páginas.
+    forzar: bool,
+    revisado: Option<Result<Analisis, Error>>,
+    hecho: Option<Hecho>,
+}
+
+enum Hecho {
+    EnEspera,
+    Convirtiendo,
+    /// Sin los bytes del PDF, que ya está escrito.
+    Convertido(PathBuf, Convertido),
+    YaExistia(PathBuf),
+    Fallo(Error),
+}
+
+struct Revision {
+    tanda: u64,
+    id: u64,
+    ruta: PathBuf,
+    clave: Option<String>,
+}
+
+struct Encargo {
+    id: u64,
+    ruta: PathBuf,
+    clave: Option<String>,
+    forzar: bool,
+}
+
+/// Para parar la conversión desde la ventana.
+#[derive(Default)]
+struct Parada {
+    parar: AtomicBool,
+    ocupado: AtomicBool,
+    freno: Mutex<Option<Freno>>,
+}
+
+impl Parada {
+    fn parar(&self) {
+        self.parar.store(true, Ordering::SeqCst);
+        if let Some(f) = &*self.freno.lock().unwrap_or_else(|e| e.into_inner()) {
+            f.parar();
+        }
+    }
+
+    /// El proceso que hay que parar, si se pide. Falso si ya se ha pedido.
+    fn vigilar(&self, p: &Proceso) -> bool {
+        *self.freno.lock().unwrap_or_else(|e| e.into_inner()) = Some(p.freno());
+        !self.pedida()
+    }
+
+    fn pedida(&self) -> bool {
+        self.parar.load(Ordering::SeqCst)
+    }
+}
+
+#[derive(Default)]
+struct Cola {
+    entradas: Vec<Entrada>,
+    /// Los que se ven, en orden: mientras se convierte, solo esos.
+    vistas: Vec<u64>,
+    siguiente: u64,
+    buscando: usize,
+    /// De cuál se está pidiendo la contraseña.
+    pidiendo: Option<u64>,
+}
+
+impl Cola {
+    fn entrada(&mut self, id: u64) -> Option<&mut Entrada> {
+        self.entradas.iter_mut().find(|e| e.id == id)
+    }
+}
+
+pub struct Trabajo {
+    ventana: slint::Weak<Ventana>,
+    cola: RefCell<Cola>,
+    filas: Rc<VecModel<Archivo>>,
+    revisiones: Sender<Revision>,
+    conversiones: Sender<(Vec<Encargo>, Ajustes)>,
+    /// Cambia al vaciar la lista: lo que quede por revisar de la anterior ya no interesa.
+    tanda: Arc<AtomicU64>,
+    parada: Arc<Parada>,
+}
+
+thread_local! {
+    static TRABAJO: RefCell<Option<Rc<Trabajo>>> = const { RefCell::new(None) };
+}
+
+/// Hace algo en el hilo de la ventana.
+fn en_la_ventana(hacer: impl FnOnce(&Trabajo) + Send + 'static) {
+    let _ = slint::invoke_from_event_loop(move || {
+        let t = TRABAJO.with_borrow(Clone::clone);
+        if let Some(t) = t {
+            hacer(&t);
+        }
+    });
+}
+
+impl Trabajo {
+    pub fn nuevo(v: &Ventana, taller: Result<Taller, Error>) -> Rc<Trabajo> {
+        let (revisiones, pendientes) = channel::<Revision>();
+        let (conversiones, encargos) = channel();
+        let pendientes = Arc::new(Mutex::new(pendientes));
+        let (tanda, parada) = (Arc::new(AtomicU64::new(0)), Arc::<Parada>::default());
+        for _ in 0..REVISORES {
+            let (pendientes, taller, tanda) = (pendientes.clone(), taller.clone(), tanda.clone());
+            std::thread::spawn(move || revisar_todos(&pendientes, &taller, &tanda));
+        }
+        let suya = parada.clone();
+        std::thread::spawn(move || convertir_todos(&encargos, &taller, &suya));
+        let filas = Rc::new(VecModel::default());
+        v.set_archivos(ModelRc::from(filas.clone()));
+        let t = Rc::new(Trabajo { ventana: v.as_weak(), cola: RefCell::default(), filas, revisiones, conversiones, tanda, parada });
+        TRABAJO.set(Some(t.clone()));
+        t
+    }
+
+    fn ver(&self) -> Ventana {
+        self.ventana.unwrap()
+    }
+
+    /// Añade PDF sueltos o carpetas. Si se está viendo el resumen, empieza otra lista.
+    pub fn anadir(&self, rutas: Vec<PathBuf>) {
+        let v = self.ver();
+        if rutas.is_empty() || v.get_pantalla() == Pantalla::Convirtiendo {
+            return;
+        }
+        if v.get_pantalla() == Pantalla::Resumen {
+            self.vaciar();
+        }
+        v.set_mensaje("".into());
+        v.set_buscando(true);
+        self.cola.borrow_mut().buscando += 1;
+        let (subcarpetas, tanda) = (v.get_ajustes().subcarpetas, self.tanda.load(Ordering::SeqCst));
+        // Una carpeta puede tener miles de archivos, o estar en la red
+        std::thread::spawn(move || {
+            let todos: Vec<_> = nucleo::expandir(&rutas, subcarpetas).into_iter().map(|r| (r.canonicalize().unwrap_or_else(|_| r.clone()), r)).collect();
+            en_la_ventana(move |t| t.encontrados(tanda, todos));
+        });
+    }
+
+    fn encontrados(&self, tanda: u64, todos: Vec<(PathBuf, PathBuf)>) {
+        let v = self.ver();
+        if tanda != self.tanda.load(Ordering::SeqCst) {
+            return;
+        }
+        let ninguno = todos.is_empty();
+        {
+            let c = &mut *self.cola.borrow_mut();
+            c.buscando -= 1;
+            v.set_buscando(c.buscando > 0);
+            for (real, ruta) in todos {
+                if c.entradas.iter().any(|e| e.real == real) {
+                    continue;
+                }
+                let id = c.siguiente;
+                c.siguiente += 1;
+                let _ = self.revisiones.send(Revision { tanda, id, ruta: ruta.clone(), clave: None });
+                c.entradas.push(Entrada { id, ruta, real, clave: None, forzar: false, revisado: None, hecho: None });
+            }
+            if ninguno && c.entradas.is_empty() {
+                return v.set_mensaje("No hay ningún PDF en lo que has elegido.".into());
+            }
+        }
+        self.ensenar_todos();
+        v.set_pantalla(Pantalla::Lista);
+        if ninguno {
+            v.set_nota("No hay ningún PDF en lo último que has añadido.".into());
+        }
+    }
+
+    fn revisado(&self, tanda: u64, id: u64, clave: Option<String>, hecho: Result<Analisis, Error>) {
+        if tanda != self.tanda.load(Ordering::SeqCst) {
+            return;
+        }
+        let v = self.ver();
+        {
+            let mut c = self.cola.borrow_mut();
+            if clave.is_some() {
+                if c.pidiendo != Some(id) {
+                    return; // Se ha cancelado mientras se comprobaba
+                }
+                v.set_comprobando_clave(false);
+                if hecho == Err(Error::ClaveIncorrecta) {
+                    return v.set_clave_mala(true);
+                }
+                c.pidiendo = None;
+                v.set_clave_de("".into());
+            }
+            let Some(e) = c.entrada(id) else { return };
+            (e.clave, e.revisado) = (clave, Some(hecho));
+        }
+        self.ensenar(id);
+    }
+
+    /// Vuelve a empezar, sin nada en la lista.
+    pub fn vaciar(&self) {
+        self.tanda.fetch_add(1, Ordering::SeqCst);
+        *self.cola.borrow_mut() = Cola::default();
+        self.ensenar_todos();
+        let v = self.ver();
+        v.set_buscando(false);
+        v.set_mensaje("".into());
+        v.set_pantalla(Pantalla::Inicio);
+    }
+
+    /// Qué PDF es la fila `i`.
+    fn en_fila(&self, i: i32) -> Option<u64> {
+        self.cola.borrow().vistas.get(usize::try_from(i).ok()?).copied()
+    }
+
+    fn con_la_fila(&self, i: i32, hacer: impl FnOnce(&mut Cola, u64)) {
+        if let Some(id) = self.en_fila(i) {
+            hacer(&mut self.cola.borrow_mut(), id);
+        }
+    }
+
+    pub fn quitar(&self, i: i32) {
+        self.con_la_fila(i, |c, id| c.entradas.retain(|e| e.id != id));
+        if self.cola.borrow().entradas.is_empty() {
+            return self.vaciar();
+        }
+        self.ensenar_todos();
+    }
+
+    pub fn forzar(&self, i: i32) {
+        self.con_la_fila(i, |c, id| {
+            if let Some(e) = c.entrada(id) {
+                e.forzar = true;
+            }
+        });
+        if let Some(id) = self.en_fila(i) {
+            self.ensenar(id);
+        }
+    }
+
+    pub fn pedir_clave(&self, i: i32) {
+        let v = self.ver();
+        self.con_la_fila(i, |c, id| {
+            c.pidiendo = Some(id);
+            v.set_clave_mala(false);
+            v.set_comprobando_clave(false);
+            v.set_clave_de(c.entrada(id).map(|e| nombre_de(&e.ruta)).unwrap_or_default().into());
+        });
+    }
+
+    pub fn dar_clave(&self, clave: &str) {
+        let mut c = self.cola.borrow_mut();
+        let Some(id) = c.pidiendo else { return };
+        let Some(ruta) = c.entrada(id).map(|e| e.ruta.clone()) else { return };
+        self.ver().set_comprobando_clave(true);
+        let _ = self.revisiones.send(Revision { tanda: self.tanda.load(Ordering::SeqCst), id, ruta, clave: Some(clave.to_string()) });
+    }
+
+    pub fn dejar_clave(&self) {
+        self.cola.borrow_mut().pidiendo = None;
+        self.ver().set_clave_de("".into());
+    }
+
+    /// Convierte los que se pueden convertir, con la configuración de este momento.
+    pub fn convertir(&self) {
+        let v = self.ver();
+        let a = v.get_ajustes();
+        let encargos: Vec<Encargo> = {
+            let c = &mut *self.cola.borrow_mut();
+            let mut elegidos = Vec::new();
+            for e in c.entradas.iter_mut().filter(|e| se_convierte(situacion(e, &a).0)) {
+                e.hecho = Some(Hecho::EnEspera);
+                elegidos.push(Encargo { id: e.id, ruta: e.ruta.clone(), clave: e.clave.clone(), forzar: e.forzar });
+            }
+            elegidos
+        };
+        if encargos.is_empty() {
+            return self.ensenar_todos();
+        }
+        self.ensenar_solo(encargos.iter().map(|e| e.id).collect());
+        v.set_hechos(0);
+        v.set_cancelando(false);
+        v.set_pantalla(Pantalla::Convirtiendo);
+        self.parada.parar.store(false, Ordering::SeqCst);
+        self.parada.ocupado.store(true, Ordering::SeqCst);
+        let _ = self.conversiones.send((encargos, a));
+    }
+
+    pub fn cancelar(&self) {
+        self.ver().set_cancelando(true);
+        self.parada.parar();
+    }
+
+    /// Antes de salir: corta lo que haya a medias y espera a que no quede nada sin cerrar.
+    pub fn terminar(&self) {
+        self.parada.parar();
+        let empezado = Instant::now();
+        while self.parada.ocupado.load(Ordering::SeqCst) && empezado.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+
+    fn avanza(&self, id: u64, hecho: Hecho) {
+        let terminado = !matches!(hecho, Hecho::Convirtiendo | Hecho::EnEspera);
+        if let Some(e) = self.cola.borrow_mut().entrada(id) {
+            e.hecho = Some(hecho);
+        }
+        self.ensenar(id);
+        if terminado {
+            let v = self.ver();
+            v.set_hechos(v.get_hechos() + 1);
+        }
+    }
+
+    fn acabado(&self, cancelado: bool) {
+        let v = self.ver();
+        let convertidos = {
+            let c = &mut *self.cola.borrow_mut();
+            let empezados = c.entradas.iter().any(|e| matches!(e.hecho, Some(Hecho::Convertido(..) | Hecho::YaExistia(_) | Hecho::Fallo(_))));
+            if cancelado && !empezados {
+                // No se ha hecho nada: la lista sigue como estaba
+                c.entradas.iter_mut().for_each(|e| e.hecho = None);
+                None
+            } else {
+                for e in &mut c.entradas {
+                    e.clave = None;
+                    if matches!(e.hecho, Some(Hecho::EnEspera)) {
+                        e.hecho = Some(Hecho::Fallo(Error::Cancelado));
+                    }
+                }
+                Some(c.entradas.iter().filter(|e| matches!(e.hecho, Some(Hecho::Convertido(..)))).count())
+            }
+        };
+        self.ensenar_todos();
+        let Some(convertidos) = convertidos else { return v.set_pantalla(Pantalla::Lista) };
+        v.set_convertidos(convertidos as i32);
+        v.set_cancelado(cancelado);
+        v.set_pantalla(Pantalla::Resumen);
+        if convertidos > 0 && !cancelado && v.get_ajustes().abrir_carpeta {
+            self.abrir_carpeta();
+        }
+    }
+
+    /// El PDF editable de una fila del resumen.
+    pub fn resultado(&self, i: i32) -> Option<PathBuf> {
+        let id = self.en_fila(i)?;
+        destino(self.cola.borrow_mut().entrada(id)?)
+    }
+
+    pub fn abrir_carpeta(&self) {
+        let c = self.cola.borrow();
+        if let Some(r) = c.entradas.iter().find_map(destino).or_else(|| c.entradas.first().map(|e| e.ruta.clone())) {
+            crate::sistema::ensenar(&r);
+        }
+    }
+
+    /// Los límites y lo que se hace si ya existe cambian lo que dice la lista. El resumen, no: ya ha pasado.
+    pub fn ajustes_cambiados(&self) {
+        if self.cola.borrow().entradas.iter().all(|e| e.hecho.is_none()) {
+            self.ensenar_todos();
+        }
+    }
+
+    fn ensenar_todos(&self) {
+        let todas = self.cola.borrow().entradas.iter().map(|e| e.id).collect();
+        self.ensenar_solo(todas);
+    }
+
+    fn ensenar_solo(&self, vistas: Vec<u64>) {
+        let a = self.ver().get_ajustes();
+        let mut c = self.cola.borrow_mut();
+        self.filas.set_vec(vistas.iter().filter_map(|id| c.entradas.iter().find(|e| e.id == *id)).map(|e| fila(e, &a)).collect::<Vec<_>>());
+        c.vistas = vistas;
+        drop(c);
+        self.contar();
+    }
+
+    fn ensenar(&self, id: u64) {
+        let a = self.ver().get_ajustes();
+        let mut c = self.cola.borrow_mut();
+        if let (Some(i), Some(e)) = (c.vistas.iter().position(|v| *v == id), c.entrada(id)) {
+            self.filas.set_row_data(i, fila(e, &a));
+        }
+        drop(c);
+        self.contar();
+    }
+
+    fn contar(&self) {
+        let v = self.ver();
+        let cuantos = |vale: fn(Estado) -> bool| self.filas.iter().filter(|f| vale(f.estado)).count();
+        v.set_convertibles(cuantos(se_convierte) as i32);
+        v.set_revisando(cuantos(|e| e == Estado::Revisando) > 0);
+        v.set_nota(
+            match cuantos(|e| e == Estado::Firmado) {
+                0 => String::new(),
+                1 => "1 PDF está firmado: su copia no conservará la firma.".into(),
+                n => format!("{n} PDF están firmados: sus copias no conservarán la firma."),
+            }
+            .into(),
+        );
+    }
+}
+
+fn leer(ruta: &Path) -> Result<Vec<u8>, Error> {
+    let no_se_lee = |e: std::io::Error| Error::Lectura(e.kind());
+    // Antes de leerlo: uno enorme llenaría la memoria
+    Limites::default().comprobar(std::fs::metadata(ruta).map_err(no_se_lee)?.len(), 0)?;
+    std::fs::read(ruta).map_err(no_se_lee)
+}
+
+fn revisar_todos(pendientes: &Mutex<Receiver<Revision>>, taller: &Result<Taller, Error>, tanda: &AtomicU64) {
+    let siguiente = || pendientes.lock().ok()?.recv().ok();
+    while let Some(Revision { tanda: suya, id, ruta, clave }) = siguiente() {
+        if suya != tanda.load(Ordering::SeqCst) {
+            continue;
+        }
+        let revisar = || {
+            let datos = leer(&ruta)?;
+            Proceso::nuevo(taller.as_ref().map_err(Clone::clone)?)?.analizar(&datos, clave.as_deref())
+        };
+        let hecho = revisar();
+        en_la_ventana(move |t| t.revisado(suya, id, clave, hecho));
+    }
+}
+
+fn convertir_todos(encargos: &Receiver<(Vec<Encargo>, Ajustes)>, taller: &Result<Taller, Error>, parada: &Parada) {
+    let mut catalogo = None;
+    while let Ok((encargos, a)) = encargos.recv() {
+        for e in encargos {
+            if parada.pedida() {
+                break;
+            }
+            let id = e.id;
+            en_la_ventana(move |t| t.avanza(id, Hecho::Convirtiendo));
+            let catalogo = catalogo.get_or_insert_with(|| Catalogo::leer(&crate::carpetas_de_fuentes()));
+            let hecho = match convertir(&e, &a, taller, catalogo, parada) {
+                Err(Error::Cancelado) => Hecho::EnEspera,
+                otro => otro.unwrap_or_else(Hecho::Fallo),
+            };
+            en_la_ventana(move |t| t.avanza(id, hecho));
+        }
+        *parada.freno.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        parada.ocupado.store(false, Ordering::SeqCst);
+        let cancelado = parada.pedida();
+        en_la_ventana(move |t| t.acabado(cancelado));
+    }
+}
+
+fn convertir(e: &Encargo, a: &Ajustes, taller: &Result<Taller, Error>, catalogo: &Catalogo, parada: &Parada) -> Result<Hecho, Error> {
+    let Some(destino) = ajustes::si_existe(a).destino(&e.ruta) else {
+        return Ok(Hecho::YaExistia(nucleo::ruta_editable(&e.ruta)));
+    };
+    let datos = leer(&e.ruta)?;
+    let mut p = Proceso::nuevo(taller.as_ref().map_err(Clone::clone)?)?;
+    if !parada.vigilar(&p) {
+        return Err(Error::Cancelado);
+    }
+    let paginas = ajustes::max_paginas(a).filter(|_| !e.forzar);
+    let op = Opciones { clave: e.clave.as_deref(), mantener_clave: a.mantener_clave, limites: Limites { paginas, ..Limites::default() }, enlaces_editables: a.enlaces_editables };
+    let mut c = p.convertir(catalogo, &datos, &op)?;
+    if parada.pedida() {
+        return Err(Error::Cancelado);
+    }
+    nucleo::escribir_seguro(&destino, &std::mem::take(&mut c.pdf))?;
+    Ok(Hecho::Convertido(destino, c))
+}
+
+// --- Lo que se lee en cada fila ---
+
+fn se_convierte(e: Estado) -> bool {
+    matches!(e, Estado::Listo | Estado::Firmado)
+}
+
+fn nombre_de(ruta: &Path) -> String {
+    ruta.file_name().unwrap_or_default().to_string_lossy().into_owned()
+}
+
+fn destino(e: &Entrada) -> Option<PathBuf> {
+    match &e.hecho {
+        Some(Hecho::Convertido(d, _) | Hecho::YaExistia(d)) => Some(d.clone()),
+        _ => Some(nucleo::ruta_editable(&e.ruta)).filter(|d| d.exists()),
+    }
+}
+
+fn fila(e: &Entrada, a: &Ajustes) -> Archivo {
+    let (estado, detalle) = match &e.hecho {
+        None => situacion(e, a),
+        Some(Hecho::EnEspera) => (Estado::EnEspera, "En espera".into()),
+        Some(Hecho::Convirtiendo) => (Estado::Convirtiendo, "Convirtiendo…".into()),
+        Some(Hecho::Convertido(_, c)) => resultado(c),
+        Some(Hecho::YaExistia(_)) => ya_existe(),
+        Some(Hecho::Fallo(f)) => fallo(f),
+    };
+    Archivo {
+        nombre: nombre_de(&e.ruta).into(),
+        carpeta: e.ruta.parent().map(|c| c.display().to_string()).unwrap_or_default().into(),
+        estado,
+        detalle: detalle.into(),
+    }
+}
+
+fn cuenta(n: usize, uno: &str, varios: &str) -> String {
+    format!("{n} {}", if n == 1 { uno } else { varios })
+}
+
+fn paginas(n: usize) -> String {
+    cuenta(n, "página", "páginas")
+}
+
+fn ya_existe() -> (Estado, String) {
+    (Estado::YaExiste, "Ya tiene su PDF editable: se deja como está".into())
+}
+
+fn fallo(e: &Error) -> (Estado, String) {
+    match e {
+        Error::Cancelado => (Estado::EnEspera, "No se ha llegado a convertir".into()),
+        Error::Protegido => (Estado::Protegido, "Protegido con contraseña".into()),
+        Error::Escaneado => (Estado::Escaneado, "Escaneado: todavía no se puede convertir".into()),
+        Error::SinTexto => (Estado::Escaneado, "No tiene texto que se pueda convertir en campos".into()),
+        Error::Limite(Limite::Tamano) => (Estado::Error, format!("Ocupa más de {} MB", Limites::default().bytes.unwrap_or(0) >> 20)),
+        Error::SinPdfium => (Estado::Error, "Falta pdfium.dll junto al programa".into()),
+        e => {
+            let t = e.to_string();
+            let mut letras = t.chars();
+            (Estado::Error, letras.next().map(|c| c.to_uppercase().chain(letras).collect()).unwrap_or_default())
+        }
+    }
+}
+
+/// Qué se va a hacer con un PDF de la lista.
+fn situacion(e: &Entrada, a: &Ajustes) -> (Estado, String) {
+    let hecho = match &e.revisado {
+        None => return (Estado::Revisando, "Revisando…".into()),
+        Some(Err(e)) => return fallo(e),
+        Some(Ok(hecho)) => hecho,
+    };
+    let (n, escaneadas) = (hecho.paginas.len(), hecho.cuantas(Pagina::Escaneada));
+    if hecho.cuantas(Pagina::Digital) == 0 {
+        return fallo(if escaneadas > 0 { &Error::Escaneado } else { &Error::SinTexto });
+    }
+    if ajustes::si_existe(a).destino(&e.ruta).is_none() {
+        return ya_existe();
+    }
+    if let Some(m) = ajustes::max_paginas(a).filter(|m| n > *m && !e.forzar) {
+        return (Estado::Limite, format!("{}: supera el límite de {m}", paginas(n)));
+    }
+    let mut t = paginas(n);
+    if escaneadas > 0 {
+        t += &format!(" · {} que se {} como está{}", cuenta(escaneadas, "escaneada", "escaneadas"), if escaneadas == 1 { "queda" } else { "quedan" }, if escaneadas == 1 { "" } else { "n" });
+    }
+    if e.clave.is_some() {
+        t += " · Con contraseña";
+    }
+    if hecho.firmas > 0 {
+        return (Estado::Firmado, t + " · Firmado digitalmente");
+    }
+    (Estado::Listo, t)
+}
+
+/// Qué ha salido de una conversión.
+fn resultado(c: &Convertido) -> (Estado, String) {
+    let revisar = c.fidelidad < FIDELIDAD_MINIMA;
+    let mut t = String::from("Convertido");
+    if revisar {
+        // Hacia abajo: 97,96 no puede leerse como 98
+        t += &format!(", revisar: se ve igual al {} %", format!("{:.1}", (c.fidelidad * 1000.0).floor() / 10.0).replace('.', ","));
+    }
+    for (pasa, que) in [(c.quitado.firmas > 0, "la firma digital"), (c.quitado.activo, "JavaScript ni acciones automáticas"), (c.quitado.adjuntos, "adjuntos")] {
+        if pasa {
+            t += &format!(", sin {que}");
+        }
+    }
+    t += &format!(" · {} · {}", paginas(c.paginas), cuenta(c.campos, "campo", "campos"));
+    if c.escaneadas > 0 {
+        t += &format!(" · {} sin convertir", cuenta(c.escaneadas, "página escaneada", "páginas escaneadas"));
+    }
+    if c.letras_fijas > 0 {
+        t += &format!(" · {} de {} letras no se pueden editar", c.letras_fijas, c.letras);
+    }
+    (if revisar || c.escaneadas > 0 { Estado::Revisar } else { Estado::Convertido }, t)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nucleo::Quitado;
+
+    fn entrada(revisado: Option<Result<Analisis, Error>>) -> Entrada {
+        Entrada { id: 0, ruta: "/no existe/a.pdf".into(), real: "/no existe/a.pdf".into(), clave: None, forzar: false, revisado, hecho: None }
+    }
+
+    fn con(paginas: &[(Pagina, usize)], firmas: usize) -> Entrada {
+        entrada(Some(Ok(Analisis { paginas: paginas.iter().flat_map(|(p, n)| vec![*p; *n]).collect(), firmas })))
+    }
+
+    #[test]
+    fn lo_que_dice_la_lista() {
+        use Pagina::*;
+        let a = ajustes::de_fabrica();
+        let dice = |e: &Entrada| situacion(e, &a);
+        assert_eq!(dice(&entrada(None)).0, Estado::Revisando);
+        assert_eq!(dice(&con(&[(Digital, 12)], 0)), (Estado::Listo, "12 páginas".into()));
+        assert_eq!(dice(&con(&[(Digital, 1)], 2)), (Estado::Firmado, "1 página · Firmado digitalmente".into()));
+        assert_eq!(dice(&con(&[(Digital, 1), (Escaneada, 1)], 0)), (Estado::Listo, "2 páginas · 1 escaneada que se queda como está".into()));
+        assert_eq!(dice(&con(&[(Digital, 1), (Escaneada, 2)], 0)).1, "3 páginas · 2 escaneadas que se quedan como están");
+        assert_eq!(dice(&con(&[(Escaneada, 2)], 0)).0, Estado::Escaneado);
+        assert_eq!(dice(&con(&[(Vacia, 2)], 0)).1, "No tiene texto que se pueda convertir en campos");
+        assert_eq!(dice(&entrada(Some(Err(Error::Protegido)))).0, Estado::Protegido);
+        assert_eq!(dice(&entrada(Some(Err(Error::NoEsPdf)))), (Estado::Error, "No es un PDF".into()));
+
+        let mut largo = con(&[(Digital, 84)], 0);
+        assert_eq!(dice(&largo), (Estado::Limite, "84 páginas: supera el límite de 30".into()));
+        assert_eq!(situacion(&largo, &Ajustes { max_paginas: 0, ..a.clone() }).0, Estado::Listo);
+        assert_eq!(situacion(&largo, &Ajustes { max_paginas: 84, ..a.clone() }).0, Estado::Listo);
+        largo.forzar = true;
+        assert_eq!(dice(&largo), (Estado::Listo, "84 páginas".into()));
+    }
+
+    #[test]
+    fn lo_que_dice_el_resumen() {
+        let c = Convertido {
+            pdf: vec![],
+            paginas: 1,
+            escaneadas: 0,
+            campos: 48,
+            fidelidad: 0.999,
+            campos_misma_letra: 48,
+            campos_completados: 0,
+            letras_fijas: 0,
+            letras: 900,
+            motivos: Default::default(),
+            quitado: Quitado { firmas: 1, activo: false, adjuntos: false },
+        };
+        assert_eq!(resultado(&c), (Estado::Convertido, "Convertido, sin la firma digital · 1 página · 48 campos".into()));
+        let c = Convertido { fidelidad: 0.9796, quitado: Quitado::default(), letras_fijas: 3, ..c };
+        assert_eq!(resultado(&c), (Estado::Revisar, "Convertido, revisar: se ve igual al 97,9 % · 1 página · 48 campos · 3 de 900 letras no se pueden editar".into()));
+        let c = Convertido { fidelidad: 1.0, paginas: 3, escaneadas: 2, letras_fijas: 0, ..c };
+        assert_eq!(resultado(&c), (Estado::Revisar, "Convertido · 3 páginas · 48 campos · 2 páginas escaneadas sin convertir".into()));
+    }
+}

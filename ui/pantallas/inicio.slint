@@ -1,0 +1,110 @@
+// Inicio: zona para soltar PDF o carpetas, y los botones para elegirlos.
+
+import { Button } from "std-widgets.slint";
+import { BarraSuperior, Estilo, Iconos } from "../estilo.slint";
+
+export component PantallaInicio {
+    in property <bool> arrastrando;
+    in property <bool> buscando;
+    in property <string> mensaje;
+    callback elegir_pdf();
+    callback elegir_carpeta();
+    callback editar();
+    callback configuracion();
+
+    VerticalLayout {
+        BarraSuperior {
+            titulo: "PDF Editable";
+            con_configuracion: true;
+            configuracion => { root.configuracion(); }
+        }
+        HorizontalLayout {
+            padding_left: Estilo.margen;
+            padding_right: Estilo.margen;
+            vertical_stretch: 1;
+            Rectangle {
+                border_radius: Estilo.radio_capa;
+                border_width: root.arrastrando ? 2px : 1px;
+                border_color: root.arrastrando ? Estilo.acento : Estilo.borde_capa;
+                background: root.arrastrando ? Estilo.acento_suave : Estilo.capa;
+                accessible_role: groupbox;
+                accessible_label: "Zona para soltar PDF o carpetas";
+                animate background, border_color { duration: 150ms; }
+                VerticalLayout {
+                    alignment: center;
+                    padding: 24px;
+                    spacing: 12px;
+                    HorizontalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 64px;
+                            height: 64px;
+                            border_radius: Estilo.radio_capa;
+                            background: root.arrastrando ? Estilo.acento : Estilo.acento_suave;
+                            Image {
+                                width: 32px;
+                                source: root.arrastrando ? Iconos.soltar : Iconos.pdf;
+                                colorize: root.arrastrando ? Estilo.en_acento : Estilo.acento;
+                            }
+                        }
+                    }
+                    Text {
+                        horizontal_alignment: center;
+                        text: root.arrastrando ? "Suelta para añadirlos" : root.buscando ? "Buscando los PDF…" : "Suelta aquí PDF o carpetas";
+                        font_size: Estilo.letra_grande;
+                        font_weight: 600;
+                        color: Estilo.texto;
+                        wrap: word_wrap;
+                    }
+                    Text {
+                        horizontal_alignment: center;
+                        text: "De cada uno se crea otro PDF igual con el texto editable, en la misma carpeta. El original no se toca.";
+                        font_size: Estilo.letra_cuerpo;
+                        color: Estilo.texto_secundario;
+                        wrap: word_wrap;
+                    }
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 8px;
+                        padding_top: 8px;
+                        Button {
+                            icon: Iconos.pdf;
+                            colorize_icon: true;
+                            text: "Elegir PDF…";
+                            primary: true;
+                            clicked => { root.elegir_pdf(); }
+                        }
+                        Button {
+                            icon: Iconos.abrir;
+                            colorize_icon: true;
+                            text: "Elegir carpeta…";
+                            clicked => { root.elegir_carpeta(); }
+                        }
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            padding_left: Estilo.margen;
+            padding_right: Estilo.margen;
+            padding_top: 12px;
+            padding_bottom: 16px;
+            spacing: 12px;
+            Text {
+                horizontal_stretch: 1;
+                vertical_alignment: center;
+                text: root.mensaje;
+                font_size: Estilo.letra_secundaria;
+                color: Estilo.error;
+                wrap: word_wrap;
+            }
+            Button {
+                cross_axis_self_alignment: center;
+                icon: Iconos.editar;
+                colorize_icon: true;
+                text: "Editar un PDF ya convertido…";
+                clicked => { root.editar(); }
+            }
+        }
+    }
+}

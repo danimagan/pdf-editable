@@ -12,6 +12,7 @@ use std::os::windows::ffi::OsStrExt;
 use std::os::windows::io::{AsHandle, AsRawHandle, BorrowedHandle, FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
+use std::time::Duration;
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Security::Authorization::*;
 use windows_sys::Win32::Security::Isolation::{CreateAppContainerProfile, DeriveAppContainerSidFromAppContainerName};
@@ -64,9 +65,16 @@ impl Sid {
     fn nuevo() -> Option<Sid> {
         let (nombre, mut sid) = (ancho(NOMBRE), null_mut());
         let n = nombre.as_ptr();
-        // Crearla falla si ya está, y entonces basta con su identidad
-        let bien = unsafe { CreateAppContainerProfile(n, n, n, null(), 0, &mut sid) == 0 || DeriveAppContainerSidFromAppContainerName(n, &mut sid) == 0 };
-        bien.then_some(Sid(sid))
+        (unsafe { DeriveAppContainerSidFromAppContainerName(n, &mut sid) } == 0).then_some(Sid(sid))
+    }
+
+    /// La registra en Windows. Solo cuando falta: mientras se registra, aunque ya esté, no se puede lanzar ningún proceso.
+    fn registrar() {
+        let (nombre, mut sid) = (ancho(NOMBRE), null_mut());
+        let n = nombre.as_ptr();
+        if unsafe { CreateAppContainerProfile(n, n, n, null(), 0, &mut sid) } == 0 {
+            drop(Sid(sid));
+        }
     }
 }
 
@@ -125,8 +133,18 @@ pub fn lanzar(t: &Taller) -> Option<(Hijo, Canal, PathBuf)> {
         let mut p: PROCESS_INFORMATION = zeroed();
         // Sin consola: un AppContainer que intenta usarla se queda colgado
         let modo = EXTENDED_STARTUPINFO_PRESENT | DETACHED_PROCESS | CREATE_UNICODE_ENVIRONMENT;
+        let mut crear = || CreateProcessW(ancho(&programa).as_ptr(), linea.as_mut_ptr(), null(), null(), 1, modo, entorno.as_ptr().cast(), ancho(&sistema).as_ptr(), &inicio.StartupInfo, &mut p) != 0;
+        // Sin la identidad registrada, dice que no encuentra el archivo. Otro hilo u otro programa puede estar en ello
         let creado = puestos
-            && CreateProcessW(ancho(&programa).as_ptr(), linea.as_mut_ptr(), null(), null(), 1, modo, entorno.as_ptr().cast(), ancho(&sistema).as_ptr(), &inicio.StartupInfo, &mut p) != 0;
+            && (crear()
+                || (0..5).any(|i| {
+                    if GetLastError() != ERROR_FILE_NOT_FOUND {
+                        return false;
+                    }
+                    std::thread::sleep(Duration::from_millis(20 * i));
+                    Sid::registrar();
+                    crear()
+                }));
         DeleteProcThreadAttributeList(lista);
         if !creado {
             return None;

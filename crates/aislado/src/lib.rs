@@ -15,7 +15,7 @@ mod sistema;
 
 pub use editor::{Editor, Imagen};
 pub use mensajes::Letra;
-pub use proceso::Proceso;
+pub use proceso::{Freno, Proceso};
 
 use nucleo::Error;
 use std::path::{Path, PathBuf};

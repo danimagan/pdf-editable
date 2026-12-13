@@ -1,0 +1,283 @@
+//! La ventana principal, de soltar los PDF al resumen, sin pantalla. Con `CAPTURAS=<carpeta>`, guarda además las imágenes.
+
+use pdf_editable_app::{Ajustes, Estado, Pantalla, Ventana, principal};
+use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
+use slint::platform::{EventLoopProxy, Key, Platform, PointerEventButton, WindowAdapter, WindowEvent};
+use slint::{ComponentHandle, EventLoopError, LogicalPosition, Model, PhysicalSize, PlatformError, Rgb8Pixel, SharedPixelBuffer};
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::{Duration, Instant};
+
+const ANCHO: u32 = 800;
+const ALTO: u32 = 620;
+
+type Encargo = Box<dyn FnOnce() + Send>;
+
+/// Lo que mandan los otros hilos, para hacerlo en este.
+struct Buzon(Sender<Encargo>);
+
+impl EventLoopProxy for Buzon {
+    fn quit_event_loop(&self) -> Result<(), EventLoopError> {
+        Ok(())
+    }
+    fn invoke_from_event_loop(&self, e: Encargo) -> Result<(), EventLoopError> {
+        self.0.send(e).map_err(|_| EventLoopError::EventLoopTerminated)
+    }
+}
+
+/// Cada ventana que se abre, en orden.
+type Ventanas = Rc<RefCell<Vec<Rc<MinimalSoftwareWindow>>>>;
+
+struct SinPantalla(Ventanas, Sender<Encargo>);
+
+impl Platform for SinPantalla {
+    fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
+        let w = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+        self.0.borrow_mut().push(w.clone());
+        Ok(w)
+    }
+    fn new_event_loop_proxy(&self) -> Option<Box<dyn EventLoopProxy>> {
+        Some(Box::new(Buzon(self.1.clone())))
+    }
+}
+
+struct Prueba {
+    v: Ventana,
+    ventanas: Ventanas,
+    encargos: Receiver<Encargo>,
+}
+
+impl Prueba {
+    fn captura(&self, cual: usize, nombre: &str) {
+        let w = self.ventanas.borrow()[cual].clone();
+        let (ancho, alto) = (w.size().width, w.size().height);
+        let mut b = SharedPixelBuffer::<Rgb8Pixel>::new(ancho, alto);
+        let mut dibujar = || {
+            slint::platform::update_timers_and_animations();
+            w.request_redraw();
+            w.draw_if_needed(|r| {
+                r.render(b.make_mut_slice(), ancho as usize);
+            });
+        };
+        dibujar();
+        if std::env::var_os("CAPTURAS").is_some() {
+            // Los colores cambian poco a poco desde que se dibujan
+            std::thread::sleep(Duration::from_millis(300));
+            dibujar();
+        }
+        if let Some(d) = std::env::var_os("CAPTURAS") {
+            image::save_buffer(PathBuf::from(d).join(format!("{nombre}.png")), b.as_bytes(), ancho, alto, image::ColorType::Rgb8).unwrap();
+        }
+    }
+
+    /// Hace lo que mandan los hilos hasta que se cumple algo.
+    fn esperar(&self, que: &str, hasta: impl Fn(&Ventana) -> bool) {
+        let empezado = Instant::now();
+        while !hasta(&self.v) {
+            assert!(empezado.elapsed() < Duration::from_secs(90), "no llega: {que}");
+            if let Ok(e) = self.encargos.recv_timeout(Duration::from_millis(50)) {
+                e();
+            }
+            slint::platform::update_timers_and_animations();
+        }
+    }
+
+    fn revisada(&self, filas: usize) {
+        self.esperar("la revisión", |v| !v.get_buscando() && !v.get_revisando() && v.get_archivos().row_count() == filas);
+    }
+
+    fn clic(&self, x: f32, y: f32) {
+        let (position, button) = (LogicalPosition::new(x, y), PointerEventButton::Left);
+        // Las pantallas no se colocan hasta que se dibujan
+        self.captura(0, "clic");
+        for e in [WindowEvent::PointerMoved { position }, WindowEvent::PointerPressed { position, button }, WindowEvent::PointerReleased { position, button }] {
+            self.v.window().dispatch_event(e);
+        }
+        slint::platform::update_timers_and_animations();
+    }
+
+    fn tecla(&self, t: impl Into<slint::SharedString>) {
+        let text = t.into();
+        self.v.window().dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+        self.v.window().dispatch_event(WindowEvent::KeyReleased { text });
+        slint::platform::update_timers_and_animations();
+    }
+
+    fn fila(&self, nombre: &str) -> (i32, Estado, String) {
+        let m = self.v.get_archivos();
+        let i = (0..m.row_count()).find(|i| m.row_data(*i).unwrap().nombre == nombre).unwrap_or_else(|| panic!("falta {nombre}"));
+        let a = m.row_data(i).unwrap();
+        (i as i32, a.estado, a.detalle.into())
+    }
+
+    fn ajustar(&self, cambiar: impl FnOnce(&mut Ajustes)) {
+        let mut a = self.v.get_ajustes();
+        cambiar(&mut a);
+        self.v.set_ajustes(a);
+        self.v.invoke_ajustes_cambiados();
+    }
+}
+
+#[test]
+fn de_soltarlos_al_resumen() {
+    let raiz = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let carpeta = std::env::temp_dir().join(format!("pdf-editable-conversion-{}", std::process::id()));
+    let (pdfs, sub, config) = (carpeta.join("pdf"), carpeta.join("pdf/sub"), carpeta.join("config"));
+    for d in [&sub, &config] {
+        std::fs::create_dir_all(d).unwrap();
+    }
+    // SAFETY: es la única prueba de este ejecutable y aún no hay otros hilos que lean variables
+    unsafe {
+        std::env::set_var("PDF_EDITABLE_PDFIUM", raiz.join("recursos").join(if cfg!(windows) { "win-x64" } else { "linux-x64" }));
+        std::env::set_var("PDF_EDITABLE_FUENTES", "/usr/share/fonts");
+        std::env::set_var(if cfg!(windows) { "APPDATA" } else { "XDG_CONFIG_HOME" }, &config);
+    };
+    for e in std::fs::read_dir(raiz.join("tests/corpus")).unwrap().flatten().filter(|e| e.path().extension().is_some_and(|x| x == "pdf")) {
+        std::fs::copy(e.path(), pdfs.join(e.file_name())).unwrap();
+    }
+    std::fs::write(pdfs.join("falso.pdf"), "MZ").unwrap();
+    std::fs::rename(pdfs.join("rebut-ca.pdf"), sub.join("rebut-ca.pdf")).unwrap();
+
+    let ventanas = Ventanas::default();
+    let (mandar, encargos) = channel();
+    slint::platform::set_platform(Box::new(SinPantalla(ventanas.clone(), mandar))).unwrap();
+    let v = Ventana::new().unwrap();
+    let taller = aislado::Taller { programa: env!("CARGO_BIN_EXE_pdf-editable-app").into(), pdfium: nucleo::buscar_pdfium(None).unwrap() };
+    let control = principal::preparar(&v, Ok(taller));
+    ventanas.borrow()[0].set_size(PhysicalSize::new(ANCHO, ALTO));
+    v.show().unwrap();
+    v.window().dispatch_event(WindowEvent::WindowActiveChanged(true));
+    let p = Prueba { v, ventanas, encargos };
+    p.captura(0, "c1-inicio");
+
+    // Una carpeta sin PDF
+    control.anadir(vec![config.clone()]);
+    p.esperar("el aviso", |v| !v.get_mensaje().is_empty());
+    assert_eq!(p.v.get_pantalla(), Pantalla::Inicio);
+    p.captura(0, "c2-ninguno");
+
+    // Se añade la carpeta entera, y otra vez uno de los suyos: no se repite
+    control.anadir(vec![pdfs.clone()]);
+    p.revisada(10);
+    control.anadir(vec![pdfs.join("nomina-es.pdf")]);
+    p.revisada(10);
+    assert_eq!((p.v.get_pantalla(), p.v.get_mensaje().as_str()), (Pantalla::Lista, ""));
+    for (nombre, estado) in [
+        ("nomina-es.pdf", Estado::Listo),
+        ("contrato-es.pdf", Estado::Listo),
+        ("rebut-ca.pdf", Estado::Listo),
+        ("rebut-javascript-ca.pdf", Estado::Listo),
+        ("nomina-firmada-es.pdf", Estado::Firmado),
+        ("nomina-protegida-es.pdf", Estado::Protegido),
+        ("largo-31-paginas-es.pdf", Estado::Limite),
+        ("contrato-escaneado-es.pdf", Estado::Escaneado),
+        ("rebut-escanejat-ca.pdf", Estado::Escaneado),
+        ("falso.pdf", Estado::Error),
+    ] {
+        assert_eq!(p.fila(nombre).1, estado, "{nombre}: {}", p.fila(nombre).2);
+    }
+    assert_eq!(p.v.get_convertibles(), 5);
+    assert!(p.v.get_nota().contains("firmado"));
+    p.captura(0, "c3-lista");
+
+    // La contraseña: una mala, dejarlo, y la buena
+    let protegida = p.fila("nomina-protegida-es.pdf").0;
+    p.v.invoke_pedir_clave(protegida);
+    assert!(!p.v.get_admite_soltar());
+    p.captura(0, "c4-clave");
+    for c in "otra".chars() {
+        p.tecla(c);
+    }
+    p.tecla(Key::Return);
+    p.esperar("contraseña mala", Ventana::get_clave_mala);
+    p.captura(0, "c5-clave-mala");
+    p.tecla(Key::Escape);
+    assert_eq!((p.v.get_clave_de().as_str(), p.fila("nomina-protegida-es.pdf").1), ("", Estado::Protegido));
+    p.v.invoke_pedir_clave(protegida);
+    p.v.invoke_dar_clave("inventada".into());
+    p.esperar("contraseña buena", |v| v.get_clave_de().is_empty());
+    assert_eq!(p.fila("nomina-protegida-es.pdf").1, Estado::Listo);
+
+    // El largo, porque se pide; uno que se quita; y uno que ya tiene su editable
+    p.v.invoke_forzar(p.fila("largo-31-paginas-es.pdf").0);
+    assert_eq!(p.fila("largo-31-paginas-es.pdf").1, Estado::Listo);
+    p.v.invoke_quitar(p.fila("falso.pdf").0);
+    assert_eq!((p.v.get_archivos().row_count(), p.v.get_convertibles()), (9, 7));
+    std::fs::write(pdfs.join("nomina-es-editable.pdf"), "el de antes").unwrap();
+
+    // La configuración, desde la lista y de vuelta: lo que cambia allí se ve aquí, y se guarda
+    p.clic(ANCHO as f32 - 40.0, 42.0);
+    assert_eq!(p.v.get_pantalla(), Pantalla::Configuracion);
+    p.captura(0, "c6-configuracion");
+    p.tecla(Key::PageDown);
+    p.captura(0, "c7-configuracion-abajo");
+    p.ajustar(|a| a.tema = 2);
+    p.captura(0, "c8-configuracion-oscura");
+    p.tecla(Key::Escape);
+    assert_eq!((p.v.get_pantalla(), p.fila("nomina-es.pdf").1, p.v.get_convertibles()), (Pantalla::Lista, Estado::YaExiste, 6));
+    assert!(pdf_editable_app::ajustes::cargar() == p.v.get_ajustes() && p.v.get_ajustes().tema == 2);
+    p.captura(0, "c9-lista-oscura");
+    p.ajustar(|a| (a.tema, a.tamano_texto) = (1, 150));
+    p.captura(0, "c10-lista-grande");
+    p.ajustar(|a| (a.si_existe, a.tamano_texto) = (2, 0));
+    assert_eq!(p.v.get_convertibles(), 7);
+
+    // Cancelar antes de que salga ninguno: la lista sigue igual
+    p.v.invoke_convertir();
+    p.v.invoke_cancelar();
+    p.esperar("cancelar", |v| v.get_pantalla() != Pantalla::Convirtiendo);
+    assert_eq!((p.v.get_pantalla(), p.v.get_archivos().row_count(), p.v.get_convertibles()), (Pantalla::Lista, 9, 7));
+
+    // Convertir, con el botón
+    p.clic(ANCHO as f32 - 90.0, ALTO as f32 - 32.0);
+    assert_eq!((p.v.get_pantalla(), p.v.get_archivos().row_count()), (Pantalla::Convirtiendo, 7));
+    p.esperar("el segundo", |v| v.get_hechos() == 1);
+    p.captura(0, "c11-convirtiendo");
+    p.esperar("el resumen", |v| v.get_pantalla() == Pantalla::Resumen);
+    p.captura(0, "c12-resumen");
+    assert_eq!((p.v.get_convertidos(), p.v.get_archivos().row_count()), (7, 9));
+    let (_, estado, dicho) = p.fila("nomina-firmada-es.pdf");
+    assert!(estado == Estado::Convertido && dicho.contains("sin la firma digital"), "{dicho}");
+    assert!(p.fila("rebut-javascript-ca.pdf").2.contains("sin JavaScript"));
+    for n in ["contrato-es-editable", "nomina-es-editable (2)", "largo-31-paginas-es-editable", "nomina-protegida-es-editable", "sub/rebut-ca-editable"] {
+        assert!(std::fs::read(pdfs.join(format!("{n}.pdf"))).unwrap().starts_with(b"%PDF-"), "{n}");
+    }
+    assert_eq!(std::fs::read(pdfs.join("nomina-es-editable.pdf")).unwrap(), b"el de antes");
+    assert!(!pdfs.join("contrato-escaneado-es-editable.pdf").exists() && p.fila("contrato-escaneado-es.pdf").1 == Estado::Escaneado);
+
+    // Editar abre el que ha salido, en su ventana, y no lo abre dos veces
+    let hecho = pdfs.join("nomina-es-editable (2).pdf");
+    for _ in 0..2 {
+        p.v.invoke_editar(p.fila("nomina-es.pdf").0);
+        p.ventanas.borrow()[1].set_size(PhysicalSize::new(1000, 760));
+        p.esperar("el editor", |_| !control.en_el_editor().is_empty());
+        assert_eq!(control.en_el_editor(), std::slice::from_ref(&hecho));
+    }
+    p.captura(1, "c13-editor");
+    p.ajustar(|a| (a.tema, a.tamano_texto) = (2, 150));
+    p.captura(1, "c14-editor-oscuro-y-grande");
+    p.ajustar(|a| (a.tema, a.tamano_texto) = (0, 0));
+
+    // Desde el resumen, lo nuevo empieza otra lista; y si se cancela a medias, se cuenta lo que ha salido
+    control.anadir(vec![sub.clone(), pdfs.join("largo-31-paginas-es.pdf"), pdfs.join("contrato-es.pdf")]);
+    p.revisada(3);
+    p.v.invoke_forzar(1);
+    p.v.invoke_convertir();
+    p.esperar("el primero", |v| v.get_hechos() == 1);
+    p.v.invoke_cancelar();
+    p.esperar("cancelar", |v| v.get_pantalla() == Pantalla::Resumen);
+    p.captura(0, "c15-cancelado");
+    assert!(p.v.get_cancelado() && p.v.get_convertidos() == 1);
+    assert_eq!(p.fila("contrato-es.pdf").2, "No se ha llegado a convertir");
+    assert!(!std::fs::read_dir(&pdfs).unwrap().flatten().any(|e| e.path().extension().is_some_and(|x| x == "part")));
+
+    p.v.invoke_vaciar();
+    assert_eq!((p.v.get_pantalla(), p.v.get_archivos().row_count()), (Pantalla::Inicio, 0));
+    p.v.set_arrastrando(true);
+    p.captura(0, "c16-arrastrando");
+    p.v.set_pantalla(Pantalla::Acerca);
+    p.captura(0, "c17-acerca");
+    let _ = std::fs::remove_dir_all(carpeta);
+}

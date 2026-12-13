@@ -1,0 +1,93 @@
+// Resumen: qué ha salido de cada PDF, con Editar y Abrir.
+
+import { Button, ListView } from "std-widgets.slint";
+import { BarraSuperior, Capa, Estilo, Iconos } from "../estilo.slint";
+import { Archivo, Desplazar, Estado, FilaArchivo } from "../tipos.slint";
+
+export component PantallaResumen {
+    in property <[Archivo]> archivos;
+    in property <int> convertidos;
+    in property <bool> cancelado;
+    in property <int> paso_pagina;
+    changed paso_pagina => {
+        lista.content_y = Desplazar.pagina(lista.content_y, lista.visible_height, lista.content_height, root.paso_pagina > 0);
+    }
+    callback editar(int);
+    callback abrir(int);
+    callback abrir_carpeta();
+    callback inicio();
+    callback configuracion();
+
+    VerticalLayout {
+        BarraSuperior {
+            titulo: root.cancelado ? "Cancelado" : "Terminado";
+            con_configuracion: true;
+            configuracion => { root.configuracion(); }
+        }
+        HorizontalLayout {
+            vertical_stretch: 0;
+            padding_left: Estilo.margen;
+            padding_right: Estilo.margen;
+            padding_bottom: 12px;
+            Text {
+                text: root.archivos.length == 1
+                    ? (root.convertidos == 1 ? "PDF convertido. Está en la misma carpeta que el original." : "El PDF no se ha convertido.")
+                    : root.convertidos + " de " + root.archivos.length + " PDF convertidos. Están en la misma carpeta que los originales.";
+                font_size: Estilo.letra_cuerpo;
+                color: Estilo.texto_secundario;
+                wrap: word_wrap;
+            }
+        }
+        HorizontalLayout {
+            padding_left: Estilo.margen;
+            padding_right: Estilo.margen;
+            vertical_stretch: 1;
+            Capa {
+                lista := ListView {
+                    for archivo[i] in root.archivos : FilaArchivo {
+                        archivo: archivo;
+                        ultima: i == root.archivos.length - 1;
+                        property <bool> hay: archivo.estado == Estado.convertido || archivo.estado == Estado.revisar || archivo.estado == Estado.ya_existe;
+                        if hay : Button {
+                            cross_axis_self_alignment: center;
+                            icon: Iconos.editar;
+                            colorize_icon: true;
+                            text: "Editar";
+                            accessible_label: "Editar " + archivo.nombre;
+                            clicked => { root.editar(i); }
+                        }
+                        if hay : Button {
+                            cross_axis_self_alignment: center;
+                            icon: Iconos.abrir_fuera;
+                            colorize_icon: true;
+                            text: "Abrir";
+                            accessible_label: "Abrir " + archivo.nombre;
+                            clicked => { root.abrir(i); }
+                        }
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            padding_left: Estilo.margen;
+            padding_right: Estilo.margen;
+            padding_top: 12px;
+            padding_bottom: 16px;
+            spacing: 8px;
+            Rectangle { horizontal_stretch: 1; }
+            Button {
+                icon: Iconos.abrir;
+                colorize_icon: true;
+                text: "Abrir carpeta";
+                clicked => { root.abrir_carpeta(); }
+            }
+            Button {
+                icon: Iconos.inicio;
+                colorize_icon: true;
+                text: "Inicio";
+                primary: true;
+                clicked => { root.inicio(); }
+            }
+        }
+    }
+}

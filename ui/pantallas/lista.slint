@@ -1,0 +1,112 @@
+// Lista previa: qué se va a convertir y qué no, antes de empezar.
+
+import { Button, ListView } from "std-widgets.slint";
+import { BarraSuperior, BotonIcono, Capa, Estilo, Iconos } from "../estilo.slint";
+import { Archivo, Desplazar, Estado, FilaArchivo } from "../tipos.slint";
+
+export component PantallaLista {
+    in property <[Archivo]> archivos;
+    in property <int> convertibles;
+    in property <bool> revisando;
+    in property <bool> arrastrando;
+    in property <string> nota;
+    in property <int> paso_pagina;
+    changed paso_pagina => {
+        lista.content_y = Desplazar.pagina(lista.content_y, lista.visible_height, lista.content_height, root.paso_pagina > 0);
+    }
+    callback atras();
+    callback configuracion();
+    callback quitar(int);
+    callback pedir_clave(int);
+    callback forzar(int);
+    callback elegir_pdf();
+    callback elegir_carpeta();
+    callback convertir();
+
+    VerticalLayout {
+        BarraSuperior {
+            titulo: root.archivos.length + " PDF para convertir";
+            con_atras: true;
+            atras => { root.atras(); }
+            con_configuracion: true;
+            configuracion => { root.configuracion(); }
+        }
+        HorizontalLayout {
+            padding_left: Estilo.margen;
+            padding_right: Estilo.margen;
+            vertical_stretch: 1;
+            Capa {
+                lista := ListView {
+                    for archivo[i] in root.archivos : FilaArchivo {
+                        archivo: archivo;
+                        ultima: i == root.archivos.length - 1;
+                        if archivo.estado == Estado.protegido : Button {
+                            cross_axis_self_alignment: center;
+                            text: "Contraseña…";
+                            clicked => { root.pedir_clave(i); }
+                        }
+                        if archivo.estado == Estado.limite : Button {
+                            cross_axis_self_alignment: center;
+                            text: "Convertir igualmente";
+                            clicked => { root.forzar(i); }
+                        }
+                        BotonIcono {
+                            cross_axis_self_alignment: center;
+                            icono: Iconos.cerrar;
+                            etiqueta: "Quitar " + archivo.nombre;
+                            ayuda: "Quitar de la lista";
+                            clicked => { root.quitar(i); }
+                        }
+                    }
+                }
+                if root.arrastrando : Rectangle {
+                    background: Estilo.fondo.with_alpha(85%);
+                    border_radius: Estilo.radio_capa;
+                    border_width: 2px;
+                    border_color: Estilo.acento;
+                    Text { text: "Suelta para añadirlos"; font_size: Estilo.letra_grande; font_weight: 600; color: Estilo.texto; }
+                }
+            }
+        }
+        if root.nota != "" : HorizontalLayout {
+            padding_left: Estilo.margen;
+            padding_right: Estilo.margen;
+            padding_top: 12px;
+            spacing: 8px;
+            Image { cross_axis_self_alignment: center; width: 16px; source: Iconos.info; colorize: Estilo.texto_secundario; }
+            Text {
+                horizontal_stretch: 1;
+                text: root.nota;
+                font_size: Estilo.letra_secundaria;
+                color: Estilo.texto_secundario;
+                wrap: word_wrap;
+            }
+        }
+        HorizontalLayout {
+            padding_left: Estilo.margen;
+            padding_right: Estilo.margen;
+            padding_top: 12px;
+            padding_bottom: 16px;
+            spacing: 8px;
+            Button {
+                icon: Iconos.pdf;
+                colorize_icon: true;
+                text: "Añadir PDF…";
+                clicked => { root.elegir_pdf(); }
+            }
+            Button {
+                icon: Iconos.abrir;
+                colorize_icon: true;
+                text: "Añadir carpeta…";
+                clicked => { root.elegir_carpeta(); }
+            }
+            Rectangle { horizontal_stretch: 1; }
+            Button {
+                text: root.revisando ? "Revisando…" : root.convertibles > 0 ? "Convertir " + root.convertibles : "Convertir";
+                primary: true;
+                enabled: root.convertibles > 0 && !root.revisando;
+                clicked => { root.convertir(); }
+            }
+        }
+    }
+}

@@ -1,0 +1,86 @@
+// «Acerca de»: versión, licencia y lo que usa la app. AboutSlint lo exige la licencia de Slint.
+
+import { AboutSlint, Button, ScrollView } from "std-widgets.slint";
+import { BarraSuperior, Capa, Estilo, Iconos, Separador } from "../estilo.slint";
+import { Desplazar } from "../tipos.slint";
+
+struct Credito { nombre: string, para: string, enlace: string }
+
+export component PantallaAcerca {
+    in property <string> version;
+    in property <int> paso_pagina;
+    changed paso_pagina => {
+        desplazable.content_y = Desplazar.pagina(desplazable.content_y, desplazable.visible_height, desplazable.content_height, root.paso_pagina > 0);
+    }
+    callback atras();
+    callback abrir_enlace(string);
+
+    property <[Credito]> creditos: [
+        { nombre: "PDFium", para: "Lee y dibuja los PDF (Google, licencia BSD)", enlace: "https://pdfium.googlesource.com/pdfium/" },
+        { nombre: "pdfium-render", para: "Une PDFium con la app (licencias MIT y Apache 2.0)", enlace: "https://github.com/ajrcarey/pdfium-render" },
+        { nombre: "lopdf", para: "Escribe los PDF (licencia MIT)", enlace: "https://github.com/J-F-Liu/lopdf" },
+        { nombre: "Fluent System Icons", para: "Iconos (Microsoft, licencia MIT)", enlace: "https://github.com/microsoft/fluentui-system-icons" },
+        { nombre: "Slint", para: "Ventanas (licencia Royalty-free)", enlace: "https://github.com/slint-ui/slint" },
+    ];
+
+    VerticalLayout {
+        BarraSuperior {
+            titulo: "Acerca de";
+            con_atras: true;
+            atras => { root.atras(); }
+        }
+        desplazable := ScrollView {
+            vertical_stretch: 1;
+            VerticalLayout {
+                padding_left: Estilo.margen;
+                padding_right: Estilo.margen;
+                padding_bottom: 24px;
+                spacing: 16px;
+                VerticalLayout {
+                    spacing: 2px;
+                    Text { text: "PDF Editable"; font_size: Estilo.letra_subtitulo; font_weight: 600; color: Estilo.texto; }
+                    Text { text: "Versión " + root.version + " · Licencia MIT"; font_size: Estilo.letra_secundaria; color: Estilo.texto_secundario; }
+                }
+                Text {
+                    text: "Convierte PDF en otros iguales con el texto editable. Lo hace en tu equipo, sin conexión: los documentos no salen nunca de él. Cada PDF se abre en un proceso aislado, sin permisos.";
+                    font_size: Estilo.letra_cuerpo;
+                    color: Estilo.texto;
+                    wrap: word_wrap;
+                }
+                Text { text: "Hecho con"; font_size: Estilo.letra_cuerpo; font_weight: Estilo.peso_fuerte; color: Estilo.texto; }
+                Capa {
+                    VerticalLayout {
+                        for c[i] in root.creditos : VerticalLayout {
+                            HorizontalLayout {
+                                padding_left: 16px;
+                                padding_right: 12px;
+                                padding_top: 10px;
+                                padding_bottom: 10px;
+                                spacing: 8px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    horizontal_stretch: 1;
+                                    Text { text: c.nombre; font_size: Estilo.letra_cuerpo; color: Estilo.texto; }
+                                    Text { text: c.para; font_size: Estilo.letra_secundaria; color: Estilo.texto_secundario; wrap: word_wrap; }
+                                }
+                                Button {
+                                    cross_axis_self_alignment: center;
+                                    text: "Web";
+                                    accessible_label: "Web de " + c.nombre;
+                                    icon: Iconos.abrir_fuera;
+                                    colorize_icon: true;
+                                    clicked => { root.abrir_enlace(c.enlace); }
+                                }
+                            }
+                            if i < root.creditos.length - 1 : Separador { }
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    Capa { AboutSlint { } }
+                }
+            }
+        }
+    }
+}
