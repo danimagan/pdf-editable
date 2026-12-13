@@ -12,3 +12,4 @@ path = "src/main.rs"
 
 [dependencies]
 nucleo = { path = "../nucleo" }
+aislado = { path = "../aislado" }

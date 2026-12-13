@@ -1,12 +1,13 @@
 //! Lo que no debe llegar al PDF nuevo: JavaScript, adjuntos, acciones que abren programas, XFA y la firma digital.
 
+use serde::{Deserialize, Serialize};
 use crate::codigos::{diccionario, lista, nombre, numeros};
 use crate::contenido::Matriz;
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
 use std::collections::HashSet;
 
 /// Lo que se ha quitado, para contarlo en el resumen.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Quitado {
     /// Firmas digitales que tenía el documento: el PDF nuevo no las conserva.
     pub firmas: usize,

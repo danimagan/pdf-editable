@@ -245,6 +245,7 @@ export component VentanaEditor inherits Window {
 
     callback abrir();
     callback guardar();
+    callback guardar_como();
     callback deshacer();
     callback rehacer();
     callback ir_a(int);
@@ -355,6 +356,10 @@ export component VentanaEditor inherits Window {
             if (e.modifiers.control) {
                 if (root.formato(e.text)) { return accept; }
                 if (e.text == "o") { root.abrir(); return accept; }
+                if ((e.text == "s" || e.text == "S") && e.modifiers.shift) {
+                    if (root.abierto) { root.guardar_como(); }
+                    return accept;
+                }
                 if (e.text == "s" && root.modificado) { root.guardar(); return accept; }
                 if (e.text == "z" && root.se_puede_deshacer) { root.deshacer(); return accept; }
                 if (e.text == "y" && root.se_puede_rehacer) { root.rehacer(); return accept; }
@@ -392,6 +397,7 @@ export component VentanaEditor inherits Window {
                 spacing: 4px;
                 BotonIcono { icono: Iconos.abrir; etiqueta: "Abrir"; ayuda: "Abrir un PDF editable (Ctrl+O)"; clicked => { root.abrir(); } }
                 BotonIcono { icono: Iconos.guardar; etiqueta: "Guardar"; ayuda: "Guardar los cambios (Ctrl+S)"; enabled: root.modificado; clicked => { root.guardar(); } }
+                BotonIcono { icono: Iconos.guardar_como; etiqueta: "Guardar como"; ayuda: "Guardar con otro nombre o en otra carpeta (Ctrl+Mayús+S)"; enabled: root.abierto; clicked => { root.guardar_como(); } }
                 Separacion { }
                 BotonIcono { icono: Iconos.deshacer; etiqueta: "Deshacer"; ayuda: "Deshacer (Ctrl+Z)"; enabled: root.se_puede_deshacer; clicked => { root.deshacer(); } }
                 BotonIcono { icono: Iconos.rehacer; etiqueta: "Rehacer"; ayuda: "Rehacer (Ctrl+Y)"; enabled: root.se_puede_rehacer; clicked => { root.rehacer(); } }

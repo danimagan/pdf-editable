@@ -1,0 +1,22 @@
+[package]
+name = "aislado"
+description = "Proceso sin permisos en el que se abren los PDF"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+nucleo = { path = "../nucleo" }
+# Mensajes entre los dos procesos
+serde = { version = "1", features = ["derive"] }
+postcard = { version = "1", default-features = false, features = ["use-std"] }
+
+[target.'cfg(windows)'.dependencies]
+# AppContainer y límites del proceso
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Security_Authorization", "Win32_Security_Isolation", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_Debug", "Win32_System_JobObjects", "Win32_System_Pipes", "Win32_System_SystemServices", "Win32_System_Threading"] }
+
+# El ejecutable de esta prueba hace también de proceso aislado: no puede llevar el arnés normal
+[[test]]
+name = "aislamiento"
+harness = false

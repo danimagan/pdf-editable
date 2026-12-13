@@ -22,15 +22,16 @@ pub use aspecto::{Alineacion, Aspecto, Letra, Rgb};
 pub use archivos::{SiExiste, es_pdf, escribir_seguro, expandir, ruta_editable};
 pub use convertir::{Convertido, Motivos, Opciones, convertir};
 pub use limpiar::Quitado;
-pub use lector::{Analisis, Pagina, analizar, cargar_pdfium};
+pub use lector::{Analisis, Pagina, analizar, buscar_pdfium, cargar_pdfium, enlazar_pdfium};
 pub use pdfium_render::prelude::Pdfium;
-pub use tipografia::{Catalogo, EnEquipo};
+pub use tipografia::{Catalogo, EnEquipo, Lista, Medidas, Prestamista};
+use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
 /// Versión del programa.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Error {
     /// No se encuentra la biblioteca PDFium.
     SinPdfium,
@@ -41,15 +42,23 @@ pub enum Error {
     /// La contraseña dada no lo abre.
     ClaveIncorrecta,
     PdfDanado,
-    Lectura(std::io::ErrorKind),
-    Escritura(std::io::ErrorKind),
     Cancelado,
     /// El PDF supera uno de los límites de la configuración.
     Limite(Limite),
+    /// El proceso aislado se ha cerrado a medias.
+    Detenido,
+    /// No se ha podido crear el proceso aislado. Sin él no se abre ningún PDF.
+    SinAislar,
+    // Los archivos solo los toca la app: estos dos nunca pasan de un proceso a otro. Van los últimos porque, si no, los de
+    // detrás cambiarían de número por el camino
+    #[serde(skip)]
+    Lectura(std::io::ErrorKind),
+    #[serde(skip)]
+    Escritura(std::io::ErrorKind),
 }
 
 /// Qué límite supera un PDF.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Limite {
     Tamano,
     Paginas,
@@ -69,7 +78,9 @@ impl std::fmt::Display for Error {
             Error::Cancelado => write!(f, "cancelado"),
             Error::Limite(Limite::Tamano) => write!(f, "el PDF supera el límite de tamaño"),
             Error::Limite(Limite::Paginas) => write!(f, "el PDF supera el límite de páginas"),
-            Error::Limite(Limite::Tiempo) => write!(f, "la conversión supera el límite de tiempo"),
+            Error::Limite(Limite::Tiempo) => write!(f, "se supera el límite de tiempo"),
+            Error::Detenido => write!(f, "el PDF ha hecho fallar el proceso que lo lee"),
+            Error::SinAislar => write!(f, "no se ha podido crear el proceso aislado y, sin él, no se abre ningún PDF"),
         }
     }
 }
@@ -77,7 +88,7 @@ impl std::fmt::Display for Error {
 impl std::error::Error for Error {}
 
 /// Límites de cada PDF, para que uno enorme o hecho a propósito no se quede con el ordenador.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Limites {
     pub bytes: Option<u64>,
     pub paginas: Option<usize>,

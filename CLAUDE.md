@@ -1,10 +1,11 @@
 # 🧭 PDF Editable: instrucciones para Claude Code
 
-App para Windows 10 y 11 (64 bits), en [Rust](https://github.com/rust-lang/rust), que convertirá PDF en español o catalán, digitales o escaneados, en PDF con el texto editable: cada línea, un campo de formulario. En desarrollo: la orden de terminal ya convierte los digitales; los escaneados, todavía no. El estado por fases está en `README.md`.
+App para Windows 10 y 11 (64 bits), en [Rust](https://github.com/rust-lang/rust), que convertirá PDF digitales en español o catalán en PDF con el texto editable: cada línea, un campo de formulario. En desarrollo: la orden de terminal ya convierte. Los escaneados se reconocen, pero salen sin campos: quedan para después de la 1.0.0. El estado por fases está en `README.md`.
 
 | Ruta | Qué es |
 |---|---|
 | `crates/nucleo` | Biblioteca que hace la conversión. Sin interfaz ni red |
+| `crates/aislado` | Abre cada PDF en otro proceso sin permisos: el mismo ejecutable, que se lanza a sí mismo con `--aislado` |
 | `crates/cli` | Ejecutable de terminal `pdf-editable` |
 | `crates/app` | Ventana del editor de campos, con [Slint](https://github.com/slint-ui/slint). En desarrollo: aún no convierte |
 | `ui` | Pantallas `.slint` de esa ventana, su estilo y sus iconos |
@@ -28,6 +29,16 @@ App para Windows 10 y 11 (64 bits), en [Rust](https://github.com/rust-lang/rust)
 | `ajustar.rs` | Motor del editor de campos: moverlos, estirarlos, borrarlos y cambiar su aspecto en un PDF ya convertido |
 | `aspecto.rs` | Texto, tipografía, tamaño, espaciado, alineación y colores de un campo: cómo se leen y cómo se vuelven a escribir |
 
+| Módulo de `crates/aislado/src` | Qué hace |
+|---|---|
+| `lib.rs` | `Taller` (ejecutable y [PDFium](https://pdfium.googlesource.com/pdfium/) que se usan) y `si_soy_el_aislado`, lo primero de cada `main` |
+| `mensajes.rs` | Lo que se dicen los dos procesos |
+| `hijo.rs` | Dentro: atiende las órdenes y pide las fuentes |
+| `proceso.rs` | Fuera: lanza el proceso, le da órdenes y lo cierra si se pasa de tiempo |
+| `editor.rs` | El editor de campos, con la misma forma que el de `nucleo` |
+| `windows.rs` | El aislamiento: AppContainer estricto (LPAC), sin red ni archivos, con 2 GB de memoria como mucho |
+| `desarrollo.rs` | En WSL: otro proceso, pero **sin aislar** |
+
 ## ⚙️ Órdenes
 
 [WSL](https://github.com/microsoft/WSL) es solo el equipo de desarrollo: ahí las pruebas usan el [PDFium](https://pdfium.googlesource.com/pdfium/) de `herramientas/recursos.sh linux-x64`. En Windows ([Git Bash](https://github.com/git-for-windows/git)) y en la CI, el de `win-x64`.
@@ -46,6 +57,12 @@ herramientas/crear-corpus.sh              # solo si cambia el corpus
 - **`medir`:** solo imprime números (campos, fidelidad, letras fijas y su motivo, tiempo), nunca texto ni nombres.
 - **Convertir:** siempre sobre una copia del corpus en una carpeta temporal, porque los `-editable.pdf` se crean junto al original.
 - **Errores esperados:** con el corpus entero, el PDF protegido y el de 31 páginas tienen que fallar.
+- **Terminal:** `crates/cli/tests/terminal.rs` prueba la orden entera sobre una copia del corpus.
+- **Aislamiento:** `crates/aislado/tests/aislamiento.rs` intenta leer, escribir, conectarse… desde dentro. Solo comprueba algo en Windows; en WSL pasa sin hacer nada. Para probarlo desde WSL, se compila con [cargo-xwin](https://github.com/rust-cross/cargo-xwin) y se ejecuta el `.exe` en una carpeta de `C:`, con `PDF_EDITABLE_PDFIUM` apuntando a la carpeta de `pdfium.dll`:
+
+```bash
+AR_x86_64_pc_windows_msvc=llvm-ar-21 cargo xwin test --no-run --target x86_64-pc-windows-msvc -p aislado --test aislamiento
+```
 
 ## 📐 Reglas
 
@@ -62,6 +79,8 @@ herramientas/crear-corpus.sh              # solo si cambia el corpus
 >
 > No leas documentos personales ni menciones su contenido. Trabaja solo con los inventados de `tests/corpus`.
 
+- **Los PDF, siempre en el proceso aislado:** la app y la terminal usan `aislado`, nunca `nucleo::Editor`, `nucleo::convertir` ni `cargar_pdfium` directamente. No hay modo sin aislamiento: si no se puede crear, el PDF no se abre.
+- **Tipos que pasan de un proceso a otro:** las variantes con `#[serde(skip)]` van al final del `enum`; si no, las de detrás cambian de número por el camino.
 - **PDF de prueba nuevos:** siempre con `herramientas/crear-corpus.sh`, que necesita [Chrome](https://www.google.com/chrome/) y [OpenSSL](https://github.com/openssl/openssl) y actualiza `SHA256SUMS`. Los que salen de una página web parten de `herramientas/corpus/*.html`; los demás, de `crates/nucleo/examples/corpus.rs`.
 - **Datos inventados:** con ceros (`00000000T`, `ES00 0000 0000 0000 0000 0000`, `900 000 000`, `pruebas@example.com`) para no hacer saltar el control de privacidad.
 - **Sumas SHA-256 de `recursos.sh`:** se cambian solo tras verificar la atestación de cada archivo de [pdfium-binaries](https://github.com/bblanchon/pdfium-binaries): `gh attestation verify <archivo> -R bblanchon/pdfium-binaries`.

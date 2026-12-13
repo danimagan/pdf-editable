@@ -107,7 +107,8 @@ fn mover_estirar_y_borrar() {
     let ventana = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     slint::platform::set_platform(Box::new(SinPantalla(ventana.clone()))).unwrap();
     let v = VentanaEditor::new().unwrap();
-    let control = editor::preparar(&v);
+    let taller = aislado::Taller { programa: env!("CARGO_BIN_EXE_pdf-editable-app").into(), pdfium: nucleo::buscar_pdfium(None).unwrap() };
+    let control = editor::preparar_con(&v, Some(taller));
     ventana.set_size(PhysicalSize::new(ANCHO, ALTO));
     v.show().unwrap();
     v.window().dispatch_event(WindowEvent::WindowActiveChanged(true));
@@ -180,7 +181,56 @@ fn mover_estirar_y_borrar() {
     p.v.invoke_seguir(false);
     assert_eq!(p.v.get_campos().row_count(), cuantos - 1);
     aspecto(&p, &control);
+    guardar_como(&p, &control);
     let _ = std::fs::remove_dir_all(carpeta);
+}
+
+/// Con otro nombre: el de antes no cambia y se sigue con el nuevo.
+fn guardar_como(p: &Prueba, control: &editor::Control) {
+    use slint::platform::Key;
+    let original = control.ruta().unwrap();
+    control.abrir(original.clone());
+    if p.v.get_aviso() == pdf_editable_app::Aviso::SinGuardar {
+        p.v.invoke_seguir(false);
+    }
+    let antes = std::fs::read(&original).unwrap();
+    let cuantos = p.v.get_campos().row_count();
+    p.tecla(Key::Tab);
+    p.tecla(Key::Delete);
+
+    let sub = original.parent().unwrap().join("otra carpeta");
+    std::fs::create_dir_all(&sub).unwrap();
+    // Sin «.pdf», se le pone
+    assert!(control.guardar_como(sub.join("copia v1.2")));
+    let copia = sub.join("copia v1.2.pdf");
+    assert_eq!((control.ruta().unwrap(), p.v.get_nombre().as_str(), p.v.get_modificado()), (copia.clone(), "copia v1.2.pdf", false));
+    assert_eq!(std::fs::read(&original).unwrap(), antes);
+    p.captura("17-guardado-como");
+
+    // Lo siguiente se guarda ya en la copia
+    p.tecla(Key::Tab);
+    p.tecla(Key::Delete);
+    p.con_control("s");
+    assert!(!p.v.get_modificado() && std::fs::read(&original).unwrap() == antes);
+    control.abrir(copia.clone());
+    assert_eq!(p.v.get_campos().row_count(), cuantos - 2);
+
+    // No pisa otro PDF sin avisar, y si no se puede guardar se sigue con el de antes
+    assert!(!control.guardar_como(sub.join("copia v1.2")) && p.v.get_mensaje_de_error());
+    assert!(!control.guardar_como(sub.join("no existe/x.pdf")) && p.v.get_mensaje_de_error());
+    assert_eq!(control.ruta().unwrap(), copia);
+
+    // El atajo y el botón, sin abrir el diálogo del sistema
+    let veces = Rc::new(std::cell::Cell::new(0));
+    let v = veces.clone();
+    p.v.on_guardar_como(move || v.set(v.get() + 1));
+    let mayusculas: slint::SharedString = Key::Shift.into();
+    p.v.window().dispatch_event(WindowEvent::KeyPressed { text: mayusculas.clone() });
+    p.con_control("S");
+    p.v.window().dispatch_event(WindowEvent::KeyReleased { text: mayusculas });
+    assert_eq!(veces.get(), 1);
+    p.raton((110.0, 26.0), (110.0, 26.0), true);
+    assert_eq!(veces.get(), 2);
 }
 
 /// Varios campos a la vez y la barra del texto y la letra.

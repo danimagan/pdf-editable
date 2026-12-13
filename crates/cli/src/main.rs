@@ -1,5 +1,6 @@
 //! `pdf-editable`: línea de comandos de «PDF Editable».
 
+use aislado::{Proceso, Taller};
 use nucleo::{Catalogo, Limites, Opciones, Pagina, SiExiste};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -26,6 +27,7 @@ Opciones:
 ";
 
 fn main() -> ExitCode {
+    aislado::si_soy_el_aislado();
     let mut rutas = Vec::new();
     let (mut analizar, mut subcarpetas, mut pdfium) = (false, true, None);
     let (mut pedir, mut mantener_clave, mut enlaces_editables, mut si_existe) = (false, true, true, SiExiste::default());
@@ -80,7 +82,7 @@ fn main() -> ExitCode {
         }
     }
     let clave = pedir.then(|| clave.trim_end_matches(['\r', '\n']));
-    let pdfium = match nucleo::cargar_pdfium(pdfium.as_deref()) {
+    let taller = match Taller::nuevo(pdfium.as_deref()) {
         Ok(p) => p,
         Err(e) => {
             eprintln!("{e}");
@@ -92,13 +94,13 @@ fn main() -> ExitCode {
     for ruta in nucleo::expandir(&rutas, subcarpetas) {
         let nombre = ruta.file_name().unwrap_or_default().to_string_lossy();
         let hecho = if analizar {
-            analisis(&pdfium, &ruta, clave, &limites)
+            analisis(&taller, &ruta, clave, &limites)
         } else {
             let Some(destino) = si_existe.destino(&ruta) else {
                 println!("{nombre}: ya existe el editable, se deja como está");
                 continue;
             };
-            conversion(&pdfium, &catalogo, &ruta, &destino, &Opciones { clave, mantener_clave, limites, enlaces_editables })
+            conversion(&taller, &catalogo, &ruta, &destino, &Opciones { clave, mantener_clave, limites, enlaces_editables })
         };
         println!("{nombre}: {}", hecho.unwrap_or_else(|e| {
             bien = false;
@@ -117,11 +119,12 @@ fn cuenta(n: usize, uno: &str, varios: &str) -> String {
     format!("{n} {}", if n == 1 { uno } else { varios })
 }
 
-fn analisis(pdfium: &nucleo::Pdfium, ruta: &Path, clave: Option<&str>, limites: &Limites) -> Result<String, nucleo::Error> {
+fn analisis(taller: &Taller, ruta: &Path, clave: Option<&str>, limites: &Limites) -> Result<String, nucleo::Error> {
     let datos = leer(ruta)?;
+    let mut p = Proceso::nuevo(taller)?;
     // La contraseña solo se usa con los que la piden
-    let a = match nucleo::analizar(pdfium, &datos, None) {
-        Err(nucleo::Error::Protegido) if clave.is_some() => nucleo::analizar(pdfium, &datos, clave)?,
+    let a = match p.analizar(&datos, None) {
+        Err(nucleo::Error::Protegido) if clave.is_some() => p.analizar(&datos, clave)?,
         otro => otro?,
     };
     limites.comprobar(datos.len() as u64, a.paginas.len())?;
@@ -135,15 +138,16 @@ fn analisis(pdfium: &nucleo::Pdfium, ruta: &Path, clave: Option<&str>, limites: 
 }
 
 fn conversion(
-    pdfium: &nucleo::Pdfium,
+    taller: &Taller,
     catalogo: &Catalogo,
     ruta: &Path,
     destino: &Path,
     op: &Opciones,
 ) -> Result<String, nucleo::Error> {
     let datos = leer(ruta)?;
-    let c = match nucleo::convertir(pdfium, catalogo, &datos, &Opciones { clave: None, ..*op }) {
-        Err(nucleo::Error::Protegido) if op.clave.is_some() => nucleo::convertir(pdfium, catalogo, &datos, op)?,
+    let mut p = Proceso::nuevo(taller)?;
+    let c = match p.convertir(catalogo, &datos, &Opciones { clave: None, ..*op }) {
+        Err(nucleo::Error::Protegido) if op.clave.is_some() => p.convertir(catalogo, &datos, op)?,
         otro => otro?,
     };
     nucleo::escribir_seguro(destino, &c.pdf)?;

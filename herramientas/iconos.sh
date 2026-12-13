@@ -11,6 +11,7 @@ mkdir -p "$destino"
 iconos=(
     "abrir|folder_open"
     "guardar|save"
+    "guardar_como|save_edit"
     "deshacer|arrow_undo"
     "rehacer|arrow_redo"
     "borrar|delete"

@@ -11,6 +11,7 @@ use lopdf::{Dictionary, Document, LoadOptions, Object, ObjectId};
 use lopdf::encryption::crypt_filters::{Aes256CryptFilter, CryptFilter};
 use lopdf::{EncryptionState, EncryptionVersion, Permissions};
 use pdfium_render::prelude::*;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 use std::time::Instant;
@@ -26,6 +27,7 @@ pub struct Opciones<'a> {
     pub enlaces_editables: bool,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Convertido {
     pub pdf: Vec<u8>,
     pub paginas: usize,
@@ -44,7 +46,7 @@ pub struct Convertido {
 }
 
 /// Por qué hay letras que no se pueden editar.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Motivos {
     pub enlace: usize,
     /// Letras guardadas como dibujos (Type 3).

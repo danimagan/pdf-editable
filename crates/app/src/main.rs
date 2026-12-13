@@ -7,6 +7,7 @@
 
 fn main() -> Result<(), slint::PlatformError> {
     use slint::ComponentHandle;
+    aislado::si_soy_el_aislado();
     let ventana = pdf_editable_app::VentanaEditor::new()?;
     let editor = pdf_editable_app::editor::preparar(&ventana);
     if let Some(ruta) = std::env::args_os().nth(1) {

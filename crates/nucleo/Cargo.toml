@@ -13,6 +13,8 @@ pdfium-render = "0.9.7"
 lopdf = { version = "0.48", default-features = false }
 # Claves al azar para cifrar
 getrandom = "0.4"
+# Pasar los resultados de un proceso a otro
+serde = { version = "1", features = ["derive"] }
 # Leer las fuentes
 skrifa = "0.50"
 # Completar las fuentes que el PDF lleva recortadas

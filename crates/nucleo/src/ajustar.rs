@@ -10,10 +10,11 @@ use crate::escribir::MARGEN;
 use crate::{Catalogo, Error, codigos, tipografia};
 use lopdf::{Dictionary, Document, LoadOptions, Object, ObjectId};
 use pdfium_render::prelude::*;
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashSet};
 
 /// Un campo, para enseñarlo en el editor.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Puesto {
     /// Lo identifica dentro del PDF.
     pub id: u32,
@@ -29,7 +30,7 @@ pub struct Puesto {
 }
 
 /// Lo que se le hace a un campo.
-#[derive(Debug, Clone, Default, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Cambio {
     pub borrado: bool,
     /// Lo lleva a otra zona, del mismo tamaño o no. El tamaño de la letra no cambia.
@@ -267,9 +268,14 @@ impl Editor {
         (p.giro + self.hojas[p.pagina].giro) % 180 != 0
     }
 
-    /// El PDF con los cambios. Si se abrió con contraseña, sale protegido con la misma.
-    pub fn guardar(&self, cambios: &Cambios) -> Result<Vec<u8>, Error> {
+    /// El PDF con los cambios. Si se abrió con contraseña, sale protegido con la misma. Con `limpio`, se le quita además lo
+    /// mismo que al convertir: JavaScript, adjuntos, acciones peligrosas y firmas digitales que otro programa haya puesto.
+    pub fn guardar(&self, cambios: &Cambios, limpio: bool) -> Result<Vec<u8>, Error> {
         let mut doc = self.aplicar(cambios).ok_or(Error::PdfDanado)?;
+        if limpio {
+            crate::limpiar::limpiar(&mut doc).map_err(|_| Error::PdfDanado)?;
+            doc.prune_objects();
+        }
         // Las tipografías traídas que al final no se han usado
         aspecto::barrer(&mut doc);
         match &self.clave {

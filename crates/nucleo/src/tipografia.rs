@@ -1,13 +1,14 @@
 //! La letra con la que se escribe al editar: una fuente completa, la misma del PDF si está en el equipo.
 
 use crate::codigos::Fuente;
+use serde::{Deserialize, Serialize};
 use skrifa::instance::{LocationRef, Size};
 use skrifa::raw::TableProvider;
 use skrifa::{FontRef, MetadataProvider};
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::io::{Read, Seek, SeekFrom};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 /// WinAnsiEncoding (CP1252), la codificación de los campos: el carácter de cada código.
@@ -38,15 +39,40 @@ pub fn codigo(c: char) -> Option<u8> {
 /// Las fuentes disponibles, por su nombre PostScript.
 #[derive(Default)]
 pub struct Catalogo {
-    rutas: HashMap<String, PathBuf>,
+    origen: Origen,
     /// Las que se pueden elegir en el editor.
     elegibles: Vec<EnEquipo>,
     /// Medidas ya leídas de las fuentes que se han comparado; `None` si no sirven.
     medidas: Mutex<HashMap<String, Option<Medidas>>>,
 }
 
+enum Origen {
+    Archivos(HashMap<String, PathBuf>),
+    /// Las tiene otro proceso: este no puede leer archivos.
+    Prestadas(HashSet<String>, Box<dyn Prestamista>),
+}
+
+impl Default for Origen {
+    fn default() -> Self {
+        Origen::Archivos(HashMap::new())
+    }
+}
+
+/// Quien da las fuentes a un proceso que no puede leerlas.
+pub trait Prestamista: Send + Sync {
+    fn archivo(&self, llave: &str) -> Option<Vec<u8>>;
+    fn medidas(&self, llave: &str) -> Option<Medidas>;
+}
+
+/// Qué fuentes hay, para contárselo a otro proceso.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Lista {
+    llaves: Vec<String>,
+    elegibles: Vec<EnEquipo>,
+}
+
 /// Una fuente instalada que se puede elegir en el editor.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct EnEquipo {
     /// Su nombre PostScript.
     pub clave: String,
@@ -59,7 +85,7 @@ pub struct EnEquipo {
 pub type Muestra = HashMap<char, (f64, Option<f64>)>;
 
 /// Anchos y altos de los códigos 32 a 255.
-type Medidas = (Vec<f64>, Vec<f64>);
+pub type Medidas = (Vec<f64>, Vec<f64>);
 
 const FIJAS: &[&str] = &["couriernew", "liberationmono", "cousine", "consolas", "lucidaconsole", "dejavusansmono"];
 const CON_SERIFA: &[&str] = &[
@@ -107,7 +133,7 @@ impl Catalogo {
 
     /// Lee el nombre de cada fuente de esas carpetas, sin cargarlas enteras.
     pub fn leer(carpetas: &[PathBuf]) -> Catalogo {
-        let mut c = Catalogo::default();
+        let (mut rutas, mut elegibles) = (HashMap::new(), Vec::new());
         let mut pendientes = carpetas.to_vec();
         while let Some(dir) = pendientes.pop() {
             let mut entradas: Vec<_> = std::fs::read_dir(dir).into_iter().flatten().flatten().collect();
@@ -117,22 +143,69 @@ impl Catalogo {
                 if e.file_type().is_ok_and(|t| t.is_dir()) {
                     pendientes.push(p);
                 } else if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("ttf"))
-                    && let Some(f) = ficha(&p)
-                    && let Entry::Vacant(v) = c.rutas.entry(llave(&f.postscript))
+                    && let Some(f) = std::fs::File::open(&p).ok().and_then(ficha)
+                    && let Entry::Vacant(v) = rutas.entry(llave(&f.postscript))
                 {
                     v.insert(p);
                     if f.sirve {
-                        c.elegibles.push(EnEquipo { clave: f.postscript, nombre: f.completo });
+                        elegibles.push(EnEquipo { clave: f.postscript, nombre: f.completo });
                     }
                 }
             }
         }
-        c.elegibles.sort_by_key(|e| e.nombre.to_lowercase());
-        c
+        elegibles.sort_by_key(|e| e.nombre.to_lowercase());
+        Catalogo { origen: Origen::Archivos(rutas), elegibles, medidas: Mutex::default() }
+    }
+
+    /// Las que tiene otro proceso.
+    pub fn prestado(lista: Lista, quien: Box<dyn Prestamista>) -> Catalogo {
+        Catalogo { origen: Origen::Prestadas(lista.llaves.into_iter().collect(), quien), elegibles: lista.elegibles, medidas: Mutex::default() }
+    }
+
+    pub fn lista(&self) -> Lista {
+        let llaves = match &self.origen {
+            Origen::Archivos(r) => r.keys().cloned().collect(),
+            Origen::Prestadas(n, _) => n.iter().cloned().collect(),
+        };
+        Lista { llaves, elegibles: self.elegibles.clone() }
     }
 
     pub fn cuantas(&self) -> usize {
-        self.rutas.len()
+        match &self.origen {
+            Origen::Archivos(r) => r.len(),
+            Origen::Prestadas(n, _) => n.len(),
+        }
+    }
+
+    /// Hay una fuente con esa llave.
+    fn hay(&self, llave: &str) -> bool {
+        match &self.origen {
+            Origen::Archivos(r) => r.contains_key(llave),
+            Origen::Prestadas(n, _) => n.contains(llave),
+        }
+    }
+
+    /// El archivo de una de las fuentes del catálogo. De ninguna otra cosa: la llave puede venir de otro proceso.
+    pub fn archivo(&self, llave: &str) -> Option<Vec<u8>> {
+        match &self.origen {
+            Origen::Archivos(r) => std::fs::read(r.get(llave)?).ok(),
+            Origen::Prestadas(n, quien) => n.contains(llave).then(|| quien.archivo(llave))?,
+        }
+    }
+
+    /// Lo que miden las letras de una de las fuentes. Solo se calcula una vez.
+    pub fn medidas(&self, llave: &str) -> Option<Medidas> {
+        if !self.hay(llave) {
+            return None;
+        }
+        let mut leidas = self.medidas.lock().unwrap_or_else(|e| e.into_inner());
+        leidas
+            .entry(llave.to_string())
+            .or_insert_with(|| match &self.origen {
+                Origen::Archivos(_) => abrir(self.archivo(llave)?, false).map(|c| (c.anchos, c.altos)),
+                Origen::Prestadas(_, quien) => quien.medidas(llave).filter(|(a, b)| a.len() == 224 && b.len() == 224),
+            })
+            .clone()
     }
 
     /// Las que se pueden elegir en el editor, por orden alfabético: las de letras latinas cuya licencia deja editar.
@@ -142,7 +215,7 @@ impl Catalogo {
 
     /// Una de ellas, lista para incrustarla.
     pub fn elegida(&self, clave: &str) -> Option<Completa> {
-        abrir(self.rutas.get(&llave(clave))?, true)
+        abrir(self.archivo(&llave(clave))?, true)
     }
 
     /// El nombre de la fuente de esa familia con esa negrita y esa cursiva, si se puede elegir.
@@ -153,14 +226,14 @@ impl Catalogo {
 
     /// La misma fuente está en el equipo.
     pub fn tiene(&self, nombre: &str) -> bool {
-        self.rutas.contains_key(&llave(nombre))
+        self.hay(&llave(nombre))
     }
 
     /// La misma letra o, si no está, la que más se le parezca en el ancho de sus letras. Se prefieren las de su clase:
     /// con serifa, sin serifa o de ancho fijo.
     pub fn buscar(&self, f: &Fuente, muestra: &Muestra) -> Option<Completa> {
         let l = llave(&f.nombre);
-        if let Some(c) = self.rutas.get(&l).and_then(|r| abrir(r, true)) {
+        if let Some(c) = self.archivo(&l).and_then(|b| abrir(b, true)) {
             return Some(c);
         }
         let negrita = l.contains("bold") || l.contains("negr") || l.contains("heavy") || l.contains("black") || f.negrita;
@@ -197,22 +270,20 @@ impl Catalogo {
         let (_, d, nombre, escala) = mejor?;
         // Con los mismos anchos en bastantes letras, es la misma fuente con otro nombre
         let misma = escala == 1.0 && d < MISMOS_ANCHOS && muestra.len() >= 20;
-        abrir(self.rutas.get(&nombre)?, misma).map(|c| Completa { escala: if misma { 1.0 } else { escala }, ..c })
+        abrir(self.archivo(&nombre)?, misma).map(|c| Completa { escala: if misma { 1.0 } else { escala }, ..c })
     }
 
     /// Cuánto cambia de media el ancho de las letras, en milésimas, una vez igualada su altura, y cuánto hay que
     /// agrandarlas para igualarla.
     fn diferencia(&self, nombre: &str, muestra: &Muestra) -> Option<(f64, f64)> {
-        let ruta = self.rutas.get(nombre)?;
-        let mut leidos = self.medidas.lock().unwrap_or_else(|e| e.into_inner());
-        let (anchos, altos) = leidos.entry(nombre.to_string()).or_insert_with(|| abrir(ruta, false).map(|c| (c.anchos, c.altos))).as_ref()?;
+        let (anchos, altos) = self.medidas(nombre)?;
         let media = |escala: f64| {
             let v: Vec<f64> = (0x20u8..=0xFF).filter_map(|c| Some((muestra.get(&winansi(c)?)?.0 - anchos[c as usize - 0x20] * escala).abs())).collect();
             v.iter().sum::<f64>() / v.len().max(1) as f64
         };
         // Si los anchos ya coinciden, es la misma fuente y no hay nada que igualar
         let tal_cual = media(1.0);
-        let escala = if tal_cual < MISMOS_ANCHOS { 1.0 } else { escala(muestra, altos) };
+        let escala = if tal_cual < MISMOS_ANCHOS { 1.0 } else { escala(muestra, &altos) };
         Some((if escala == 1.0 { tal_cual } else { media(escala) }, escala))
     }
 }
@@ -273,11 +344,10 @@ struct Ficha {
 }
 
 /// Lee solo las tablas `name` y `OS/2` del archivo.
-fn ficha(p: &Path) -> Option<Ficha> {
+fn ficha(mut f: impl Read + Seek) -> Option<Ficha> {
     fn u16_en(b: &[u8], i: usize) -> Option<usize> {
         Some(u16::from_be_bytes(b.get(i..i + 2)?.try_into().ok()?) as usize)
     }
-    let mut f = std::fs::File::open(p).ok()?;
     let mut cab = [0u8; 12];
     f.read_exact(&mut cab).ok()?;
     let mut tablas = vec![0u8; 16 * u16_en(&cab, 4)?.min(100)];
@@ -329,8 +399,7 @@ pub fn no_deja_editar(ttf: &[u8]) -> bool {
     FontRef::new(ttf).ok().and_then(|f| f.os2().ok().map(|t| t.fs_type())).is_some_and(|p| p & 0b0110 != 0)
 }
 
-fn abrir(ruta: &Path, misma: bool) -> Option<Completa> {
-    let ttf = std::fs::read(ruta).ok()?;
+fn abrir(ttf: Vec<u8>, misma: bool) -> Option<Completa> {
     let f = FontRef::new(&ttf).ok()?;
     // Solo sirven las de contornos TrueType
     if no_deja_editar(&ttf) || f.glyf().is_err() {
@@ -343,7 +412,7 @@ fn abrir(ruta: &Path, misma: bool) -> Option<Completa> {
     let ancho = |c: u8| mapa.map(dibujado(c)).and_then(|g| medidas.advance_width(g)).unwrap_or(0.0) as f64 * k;
     let alto = |c: u8| winansi(c).and_then(|u| mapa.map(u)).and_then(|g| medidas.bounds(g)).map_or(0.0, |b| (b.y_max - b.y_min) as f64 * k);
     let caja = m.bounds?;
-    let nombre = ficha(ruta)?.postscript;
+    let nombre = ficha(std::io::Cursor::new(&ttf))?.postscript;
     let l = llave(&nombre);
     Some(Completa {
         anchos: (0x20..=0xFF).map(ancho).collect(),

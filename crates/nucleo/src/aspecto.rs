@@ -6,13 +6,14 @@ use crate::escribir::{ESPECIALES, MARGEN, con_espaciado, especial_libre, lleva_e
 use crate::completar::{Variante, variar};
 use crate::tipografia::{Completa, codigo, dibujado, familia};
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream, StringFormat, dictionary};
+use serde::{Deserialize, Serialize};
 use skrifa::instance::{LocationRef, Size};
 use skrifa::string::StringId;
 use skrifa::{FontRef, MetadataProvider};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Alineacion {
     Izquierda,
     Centro,
@@ -21,7 +22,7 @@ pub enum Alineacion {
 }
 
 /// Lo que se puede cambiar del texto de un campo.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Aspecto {
     pub texto: String,
     /// Clave de la tipografía, una de [`crate::Editor::letras`]. Vacía si el campo usa una que no se reconoce.

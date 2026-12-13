@@ -2,7 +2,8 @@
 //! hasta «Guardar».
 
 use crate::{AspectoVista, Aviso, CampoVista, LetraVista, Tinte, VentanaEditor, Zona};
-use nucleo::{Alineacion, Aspecto, Cambio, Cambios, Catalogo, Editor, Error, LADO_MINIMO, Letra, Pdfium, Puesto, Rgb};
+use aislado::{Editor, Letra, Taller};
+use nucleo::{Alineacion, Aspecto, Cambio, Cambios, Catalogo, Error, LADO_MINIMO, Puesto, Rgb};
 use slint::{CloseRequestResponse, ComponentHandle, Image, Model, ModelRc, Rgb8Pixel, SharedPixelBuffer, Timer, TimerMode, VecModel};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -69,8 +70,11 @@ enum Pendiente {
 
 #[derive(Default)]
 struct Estado {
-    pdfium: Option<Pdfium>,
+    /// Con qué se lanza el proceso que abre el PDF.
+    taller: Option<Taller>,
     sesion: Option<Sesion>,
+    /// Al guardar, quita lo que otro programa haya añadido y pueda ser peligroso.
+    limpiar: bool,
     /// Espera la contraseña.
     protegido: Option<PathBuf>,
     pendiente: Option<Pendiente>,
@@ -87,7 +91,12 @@ pub struct Control {
 
 /// Conecta la ventana. `Control` sirve para abrir un archivo desde fuera.
 pub fn preparar(v: &VentanaEditor) -> Control {
-    let control = Control { ventana: v.as_weak(), estado: Rc::default(), reloj: Rc::default() };
+    preparar_con(v, Taller::nuevo(None).ok())
+}
+
+/// Lo mismo, con otro ejecutable como proceso aislado. Sirve para las pruebas, que no son la app.
+pub fn preparar_con(v: &VentanaEditor, taller: Option<Taller>) -> Control {
+    let control = Control { ventana: v.as_weak(), estado: Rc::new(RefCell::new(Estado { taller, ..Estado::default() })), reloj: Rc::default() };
     macro_rules! conectar {
         ($nombre:ident, |$c:ident $(, $p:ident)*| $hacer:expr) => {
             let $c = control.clone();
@@ -98,6 +107,7 @@ pub fn preparar(v: &VentanaEditor) -> Control {
     conectar!(on_guardar, |c| {
         c.guardar();
     });
+    conectar!(on_guardar_como, |c| c.elegir_destino());
     conectar!(on_deshacer, |c| c.historial(true));
     conectar!(on_rehacer, |c| c.historial(false));
     conectar!(on_ir_a, |c, i| c.ir_a(i));
@@ -198,6 +208,10 @@ fn carpetas_de_fuentes() -> Vec<PathBuf> {
     Catalogo::carpetas_del_sistema().into_iter().chain(std::env::var_os("PDF_EDITABLE_FUENTES").map(PathBuf::from)).collect()
 }
 
+fn nombre_de(ruta: &Path) -> String {
+    ruta.file_name().unwrap_or_default().to_string_lossy().into_owned()
+}
+
 impl Control {
     fn ver(&self) -> VentanaEditor {
         self.ventana.unwrap()
@@ -219,7 +233,7 @@ impl Control {
 
     fn elegir_archivo(&self) {
         let c = self.clone();
-        let dialogo = rfd::AsyncFileDialog::new().set_title("Abrir un PDF editable").add_filter("PDF", &["pdf"]).pick_file();
+        let dialogo = rfd::AsyncFileDialog::new().set_title("Abrir un PDF editable").add_filter("PDF", &["pdf"]).set_parent(&self.ver().window().window_handle()).pick_file();
         // Sin parar la ventana mientras el diálogo está abierto
         let _ = slint::spawn_local(async move {
             if let Some(a) = dialogo.await {
@@ -244,7 +258,8 @@ impl Control {
     }
 
     fn abrir_con(&self, ruta: PathBuf, clave: Option<&str>) {
-        let abierto = std::fs::read(&ruta).map_err(|e| Error::Lectura(e.kind())).and_then(|b| Editor::abrir(&b, clave));
+        let Some(taller) = self.estado.borrow().taller.clone() else { return self.decir("Falta pdfium.dll junto al programa", true) };
+        let abierto = std::fs::read(&ruta).map_err(|e| Error::Lectura(e.kind())).and_then(|b| Editor::abrir(&taller, &b, clave));
         let v = self.ver();
         match abierto {
             Err(e @ (Error::Protegido | Error::ClaveIncorrecta)) => {
@@ -261,7 +276,7 @@ impl Control {
                 self.decir("Este PDF no tiene campos creados por «PDF Editable». Conviértelo primero.", true);
             }
             Ok(editor) => {
-                v.set_nombre(ruta.file_name().unwrap_or_default().to_string_lossy().as_ref().into());
+                v.set_nombre(nombre_de(&ruta).into());
                 v.set_aviso(Aviso::Ninguno);
                 v.set_paginas(editor.paginas().len() as i32);
                 v.set_abierto(true);
@@ -636,15 +651,60 @@ impl Control {
         self.cambiado();
     }
 
-    /// Escribe encima del archivo abierto, sin dejarlo nunca a medias.
-    fn guardar(&self) -> bool {
+    /// Pregunta dónde guardar con otro nombre. Windows avisa si ya hay un archivo que se llama así.
+    fn elegir_destino(&self) {
         self.ver().invoke_confirmar();
+        let Some(ruta) = self.ruta() else { return };
+        let mut dialogo = rfd::AsyncFileDialog::new().set_title("Guardar como").add_filter("PDF", &["pdf"]).set_parent(&self.ver().window().window_handle());
+        if let (Some(carpeta), Some(nombre)) = (ruta.parent(), ruta.file_name()) {
+            dialogo = dialogo.set_directory(carpeta).set_file_name(nombre.to_string_lossy());
+        }
+        let dialogo = dialogo.save_file();
+        let c = self.clone();
+        let _ = slint::spawn_local(async move {
+            if let Some(a) = dialogo.await {
+                c.guardar_como(a.path().to_path_buf());
+            }
+        });
+    }
+
+    /// Guarda con otro nombre y sigue con ese archivo. El de antes se queda como estaba la última vez que se guardó.
+    pub fn guardar_como(&self, mut ruta: PathBuf) -> bool {
+        if !ruta.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf")) {
+            ruta.as_mut_os_string().push(".pdf");
+            // Con ese final ya no es el nombre por el que ha preguntado Windows
+            if ruta.exists() {
+                self.decir("Ya hay un PDF con ese nombre. Elige otro.", true);
+                return false;
+            }
+        }
+        self.guardar_en(Some(ruta))
+    }
+
+    fn guardar(&self) -> bool {
+        self.guardar_en(None)
+    }
+
+    /// Escribe el PDF, sin dejarlo nunca a medias: encima del abierto o en otro sitio, que pasa a ser el abierto.
+    fn guardar_en(&self, otra: Option<PathBuf>) -> bool {
+        self.ver().invoke_confirmar();
+        let limpiar = self.estado.borrow().limpiar;
         let hecho = match &mut self.estado.borrow_mut().sesion {
-            Some(s) => s.editor.guardar(&s.cambios).and_then(|b| nucleo::escribir_seguro(&s.ruta, &b)).map(|()| s.guardado = s.cambios.clone()),
+            Some(s) => {
+                let ruta = otra.unwrap_or_else(|| s.ruta.clone());
+                s.editor.guardar(&s.cambios, limpiar).and_then(|b| nucleo::escribir_seguro(&ruta, &b)).map(|()| {
+                    s.guardado = s.cambios.clone();
+                    s.ruta = ruta;
+                    nombre_de(&s.ruta)
+                })
+            }
             None => return false,
         };
         match &hecho {
-            Ok(()) => self.decir("Guardado", false),
+            Ok(nombre) => {
+                self.ver().set_nombre(nombre.into());
+                self.decir(&format!("Guardado en «{nombre}»"), false);
+            }
             Err(Error::Escritura(_)) => self.decir("No se puede guardar. Si el PDF está abierto en Adobe Acrobat u otro programa, ciérralo y vuelve a probar.", true),
             Err(e) => self.decir(&format!("No se puede guardar: {e}"), true),
         }
@@ -677,19 +737,12 @@ impl Control {
         }
         self.reloj.stop();
         let mut estado = self.estado.borrow_mut();
-        let Estado { pdfium, sesion: Some(s), .. } = &mut *estado else { return };
-        if pdfium.is_none() {
-            *pdfium = nucleo::cargar_pdfium(None).ok();
-        }
-        let Some(pdfium) = pdfium else {
-            drop(estado);
-            return self.decir("Falta pdfium.dll junto al programa", true);
-        };
+        let Some(s) = &mut estado.sesion else { return };
         let (ancho, alto) = s.editor.paginas()[s.pagina];
         let pixeles = s.escala * v.window().scale_factor();
         let pixeles = pixeles.min((PIXELES_MAXIMOS / (ancho * alto) as f32).sqrt());
-        match s.editor.dibujar(pdfium, &s.cambios, s.pagina, pixeles) {
-            Ok(im) => v.set_dibujo(Image::from_rgb8(SharedPixelBuffer::<Rgb8Pixel>::clone_from_slice(im.as_raw(), im.width(), im.height()))),
+        match s.editor.dibujar(&s.cambios, s.pagina, pixeles) {
+            Ok(im) => v.set_dibujo(Image::from_rgb8(SharedPixelBuffer::<Rgb8Pixel>::clone_from_slice(&im.pixeles, im.ancho, im.alto))),
             Err(e) => v.set_mensaje(format!("No se puede dibujar la página: {e}").into()),
         }
         let mut vista = Vec::new();
@@ -713,6 +766,12 @@ impl Control {
         v.set_campos(ModelRc::from(Rc::new(VecModel::from(vista))));
         drop(estado);
         self.ensenar_elegidos();
+    }
+
+    /// Si se quita el JavaScript, los adjuntos, las acciones peligrosas y las firmas digitales al guardar. De fábrica, no:
+    /// pueden ser del usuario.
+    pub fn limpiar_al_guardar(&self, si: bool) {
+        self.estado.borrow_mut().limpiar = si;
     }
 
     /// Qué archivo está abierto.

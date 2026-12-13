@@ -8,13 +8,13 @@ Aplicación para Windows que convertirá tus PDF en otros cuyo texto podrás **c
 
 > ⚠️ **En desarrollo**
 >
-> Todavía **no hay nada que descargar ni una aplicación con ventana**. Desde la terminal ya se convierten los PDF digitales; los escaneados, aún no: salen igual que estaban, sin texto editable.
+> Todavía **no hay nada que descargar ni una aplicación con ventana**. Desde la terminal ya se convierten los PDF digitales; los escaneados se reconocen, pero salen igual que estaban, sin texto editable: quedan para después de la versión 1.0.0.
 
 ## ✨ Qué hará
 
 | | |
 |---|---|
-| **Entrada** | Uno o varios PDF, o una carpeta entera; digitales o escaneados |
+| **Entrada** | Uno o varios PDF, o una carpeta entera. Solo digitales: los escaneados, después de la 1.0.0 |
 | **Idiomas de los documentos** | Español y catalán |
 | **Resultado** | `recibo.pdf` → `recibo-editable.pdf`, en la misma carpeta. El original no se modifica |
 | **Edición** | Cada línea de texto será un campo de formulario, que crece hasta el texto vecino o el borde de su recuadro. El texto justificado conserva su espaciado |
@@ -28,10 +28,10 @@ Aplicación para Windows que convertirá tus PDF en otros cuyo texto podrás **c
 | Base: repositorio, pruebas y control de privacidad | ✅ Hecha |
 | PDF digitales | ⏳ En curso |
 | Tipografía | ⏳ En curso |
-| PDF escaneados | ⚪ Pendiente |
 | Aplicación con ventana | ⏳ En curso |
-| Seguridad | ⚪ Pendiente |
+| Seguridad: los PDF ya se abren en un proceso aislado; faltan las pruebas con PDF deformados y la auditoría | ⏳ En curso |
 | Publicación de la versión 1.0.0 | ⚪ Pendiente |
+| PDF escaneados | ⚪ Después de la 1.0.0 |
 
 ## 📏 Límites que conviene saber
 
@@ -39,8 +39,26 @@ Aplicación para Windows que convertirá tus PDF en otros cuyo texto podrás **c
 - **Columnas alineadas a la derecha:** los importes y otros textos así crecen hacia la izquierda.
 - **Símbolos:** los que no se podrían volver a escribir se quedan fijos; el resto de la línea sí se edita.
 - **Enlaces (web, correo, teléfono):** se editan o se borran como cualquier otro texto, pero en el editable ya no abren nada. El subrayado se conserva.
-- **Escaneados:** la letra será muy parecida a la original, no idéntica.
+- **Escaneados:** la versión 1.0.0 no los convertirá. Más adelante sí, con una letra muy parecida a la original, no idéntica.
 - **PDF firmados digitalmente:** la copia editable pierde la firma y no vale como documento firmado. El original la conserva.
+
+## 🔒 Seguridad
+
+Un PDF puede venir manipulado para atacar al programa que lo abre. Por eso, tanto al convertir como al editar, cada PDF se abre en un **proceso aparte y casi sin permisos**, que se cierra al terminar:
+
+| Ese proceso | |
+|---|---|
+| ❌ No puede | Conectarse a internet, ver ni cambiar tus archivos, ni abrir otros programas |
+| ✅ Puede | Trabajar con el PDF y las fuentes que le da la aplicación, y leer archivos comunes de Windows, como las fuentes del sistema |
+| ⏱️ Tiene un tope | 2 GB de memoria y un tiempo máximo |
+
+- **Siempre activo:** si Windows no deja crear ese proceso, el PDF no se abre.
+- **Al convertir:** el editable sale sin JavaScript, adjuntos ni acciones peligrosas, como abrir programas.
+- **Lo que deja en tu equipo:** una carpeta que Windows reserva a ese proceso, la única donde puede escribir (`%LOCALAPPDATA%\Packages\danimagan.pdf-editable.aislado`). Si usas la aplicación desde una carpeta de red o algunas memorias USB, también una copia de sus archivos en `%LOCALAPPDATA%\PDF Editable\aislado`.
+
+> ⚠️ **Aviso**
+>
+> Esto limita lo que un PDF malicioso podría hacer mientras la aplicación trabaja con él. No garantiza que un PDF sospechoso, ni su editable, sea inofensivo al abrirlo con otro programa.
 
 ## 🛠️ Desarrollo
 
@@ -85,7 +103,6 @@ Con `--help` salen todas.
 
 - **Fidelidad:** cada conversión se compara con el original, dibujando los dos con [PDFium](https://pdfium.googlesource.com/pdfium/). El porcentaje es el de la página que peor sale. Si un campo no se ve igual, ese texto se deja como estaba, sin editar. Si quedan letras sin poder editarse, la respuesta dice cuántas.
 - **Contraseña:** si el PDF la pide para abrirse, el editable conserva la misma, salvo con `--quitar-clave`.
-- **Seguridad:** el editable sale sin JavaScript, adjuntos ni acciones automáticas.
 
 ## 🧩 Bibliotecas
 
@@ -98,6 +115,8 @@ Con `--help` salen todas.
 | [write-fonts](https://github.com/googlefonts/fontations) y [kurbo](https://github.com/linebender/kurbo) | Completar las fuentes que el PDF trae recortadas |
 | [image](https://github.com/image-rs/image) | Comparar el dibujo del original y el del editable |
 | [getrandom](https://github.com/rust-random/getrandom) | Generar las claves de cifrado |
+| [windows-sys](https://github.com/microsoft/windows-rs) | Crear en Windows el proceso aislado |
+| [serde](https://github.com/serde-rs/serde) y [postcard](https://github.com/jamesmunns/postcard) | Pasar datos entre la aplicación y ese proceso |
 | [Slint](https://github.com/slint-ui/slint) | La ventana, en desarrollo |
 | [rfd](https://github.com/PolyMeilex/rfd) | Elegir el archivo que se abre, en la ventana |
 | [Fluent System Icons](https://github.com/microsoft/fluentui-system-icons) | Los iconos de la ventana |

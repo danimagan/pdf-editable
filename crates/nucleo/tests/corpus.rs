@@ -121,9 +121,27 @@ fn documentos_inventados() {
     // Con contraseña, el editor la pide, la comprueba y la mantiene
     assert_eq!(Editor::abrir(&igual, None).err(), Some(Error::Protegido));
     assert_eq!(Editor::abrir(&igual, Some("otra")).err(), Some(Error::ClaveIncorrecta));
-    let guardado = Editor::abrir(&igual, Some("inventada")).unwrap().guardar(&BTreeMap::new()).unwrap();
+    let guardado = Editor::abrir(&igual, Some("inventada")).unwrap().guardar(&BTreeMap::new(), false).unwrap();
     assert_eq!((abre(&guardado, None), abre(&guardado, Some("inventada"))), (Err(Error::Protegido), Ok(1)));
     assert_eq!(Editor::abrir(b"MZ", None).err(), Some(Error::NoEsPdf));
+
+    // Lo que otro programa haya añadido después de convertir se conserva al guardar, salvo que se pida limpiarlo
+    let mut d = Document::load_mem(&pasar("nomina-es.pdf", &op).unwrap().pdf).unwrap();
+    let adjunto = d.add_object(lopdf::Stream::new(lopdf::dictionary! { "Type" => "EmbeddedFile" }, b"adjunto inventado".to_vec()));
+    let ficha = lopdf::dictionary! { "Type" => "Filespec", "F" => lopdf::Object::string_literal("a.txt"), "EF" => lopdf::dictionary! { "F" => adjunto } };
+    let c = d.catalog_mut().unwrap();
+    c.set("OpenAction", lopdf::dictionary! { "S" => "JavaScript", "JS" => lopdf::Object::string_literal("app.alert(1)") });
+    c.set("Names", lopdf::dictionary! { "EmbeddedFiles" => lopdf::dictionary! { "Names" => vec![lopdf::Object::string_literal("a.txt"), ficha.into()] } });
+    let mut sucio = Vec::new();
+    d.save_to(&mut sucio).unwrap();
+    let e = Editor::abrir(&sucio, None).unwrap();
+    for limpio in [false, true] {
+        let pdf = e.guardar(&BTreeMap::new(), limpio).unwrap();
+        for resto in [&b"JavaScript"[..], b"OpenAction", b"EmbeddedFile", b"adjunto inventado"] {
+            assert_eq!(pdf.windows(resto.len()).any(|v| v == resto), !limpio, "{}", String::from_utf8_lossy(resto));
+        }
+        assert_eq!(Editor::abrir(&pdf, None).unwrap().campos, e.campos);
+    }
     assert!(Editor::abrir(&leer("nomina-es.pdf"), None).unwrap().campos.is_empty());
 }
 
@@ -173,7 +191,7 @@ fn editor(pdfium: &nucleo::Pdfium, c: &nucleo::Convertido) {
 
     // Guardado: un campo menos, el movido en su zona nueva y los demás igual
     let nueva = [60.0, 560.0, 260.0, 574.0];
-    let pdf = e.guardar(&BTreeMap::from([(normal.id, Cambio::mover(nueva)), (derecha.id, Cambio::borrar())])).unwrap();
+    let pdf = e.guardar(&BTreeMap::from([(normal.id, Cambio::mover(nueva)), (derecha.id, Cambio::borrar())]), false).unwrap();
     let f = Editor::abrir(&pdf, None).unwrap();
     assert_eq!(f.campos.len(), e.campos.len() - 1);
     assert!(f.campos.iter().all(|p| p.id != derecha.id));
@@ -229,7 +247,7 @@ fn aspectos(pdfium: &nucleo::Pdfium, catalogo: &Catalogo, pdf: &[u8]) {
     let movido = e.a_zona(id, None, [z[0] + 5.0, z[1], z[2] + 5.0, z[3]]).unwrap();
     let y = Aspecto { texto: base.texto.replacen(' ', " y ", 1), ..base.clone() };
     for c in [movido, poner(&e, y)] {
-        assert!((ancho(rect(&e.guardar(&BTreeMap::from([(id, c)])).unwrap())) - original).abs() < 0.01);
+        assert!((ancho(rect(&e.guardar(&BTreeMap::from([(id, c)]), false).unwrap())) - original).abs() < 0.01);
     }
 
     // Alineación, según la caja. Justificado, también al estrecharla
@@ -287,7 +305,7 @@ fn aspectos(pdfium: &nucleo::Pdfium, catalogo: &Catalogo, pdf: &[u8]) {
     let adornado = Aspecto { letra: todo.clone(), separacion: 0.0, color: [200, 0, 30], fondo: Some([255, 240, 0]), ..suelto.clone() };
     let c = poner(&solo_pdf, adornado.clone());
     let todos = solo_pdf.campos.iter().filter(|o| o.id != id).map(|o| (o.id, Cambio::borrar())).chain([(id, c)]).collect();
-    let mut f = Editor::abrir(&solo_pdf.guardar(&todos).unwrap(), None).unwrap();
+    let mut f = Editor::abrir(&solo_pdf.guardar(&todos, false).unwrap(), None).unwrap();
     assert_eq!(f.campos[0].aspecto, Aspecto { justificado_a: None, ..adornado });
     let regular = Letra::clone(solo_pdf.letras().iter().find(|l| l.clave == letra).unwrap());
     let l = f.letras().iter().find(|l| l.clave == todo).unwrap();
@@ -303,7 +321,7 @@ fn aspectos(pdfium: &nucleo::Pdfium, catalogo: &Catalogo, pdf: &[u8]) {
     let c = poner(&e, Aspecto { letra: nueva.clone(), texto: "Hola “tú” • 中".into(), ..suelto });
     assert_eq!((e.faltan(&nueva, "a中"), c.aspecto.as_ref().unwrap().texto.as_str()), (vec!['中'], "Hola “tú” • "));
     medir(&e, Some(c.clone()));
-    let (sin, con) = (e.guardar(&BTreeMap::new()).unwrap(), e.guardar(&BTreeMap::from([(id, c)])).unwrap());
+    let (sin, con) = (e.guardar(&BTreeMap::new(), false).unwrap(), e.guardar(&BTreeMap::from([(id, c)]), false).unwrap());
     let f = Editor::abrir(&con, None).unwrap();
     let q = f.campos.iter().find(|q| q.aspecto.texto == "Hola “tú” • ").unwrap();
     assert_eq!((q.aspecto.letra.as_str(), q.aspecto.alineacion), (nueva.as_str(), Alineacion::Izquierda));
