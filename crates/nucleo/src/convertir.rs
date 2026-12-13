@@ -2,12 +2,12 @@
 
 use crate::codigos::Traba;
 use crate::contenido::{Caja, Glifo, Interpretado, dentro, interpretar};
-use crate::escribir::{Campo, Incrustadas, campos};
+use crate::escribir::{Campo, Incrustadas, Letras, campos};
 use crate::limpiar::{Quitado, limpiar};
 use crate::lineas::{Leidas, Linea, agrupar};
 use crate::tipografia::Catalogo;
 use crate::{Error, Limites, codigos};
-use lopdf::{Document, LoadOptions, Object, ObjectId};
+use lopdf::{Dictionary, Document, LoadOptions, Object, ObjectId};
 use lopdf::encryption::crypt_filters::{Aes256CryptFilter, CryptFilter};
 use lopdf::{EncryptionState, EncryptionVersion, Permissions};
 use pdfium_render::prelude::*;
@@ -22,8 +22,8 @@ pub struct Opciones<'a> {
     /// Protege el PDF nuevo con esa misma contraseña.
     pub mantener_clave: bool,
     pub limites: Limites,
-    /// Los importes en columna se escriben alineados a la derecha.
-    pub importes_a_la_derecha: bool,
+    /// El texto de los enlaces también se edita. A cambio, deja de abrir la web o el correo.
+    pub enlaces_editables: bool,
 }
 
 pub struct Convertido {
@@ -34,6 +34,8 @@ pub struct Convertido {
     pub fidelidad: f64,
     /// Campos en los que se escribe con la misma letra del PDF; en los demás, con una parecida.
     pub campos_misma_letra: usize,
+    /// Campos en los que se escribe con las letras que trae el PDF; solo las que le faltan son de una parecida.
+    pub campos_completados: usize,
     /// Letras que se han quedado como estaban, sin poder editarse.
     pub letras_fijas: usize,
     pub letras: usize,
@@ -54,6 +56,8 @@ pub struct Motivos {
     pub oculto: usize,
     /// El campo no se veía igual que el original.
     pub aspecto: usize,
+    /// Símbolos que no se podrían volver a escribir en el campo.
+    pub simbolos: usize,
     /// No se sabe qué letra es, está girada en un ángulo raro o no hay una fuente con la que escribirla.
     pub otros: usize,
 }
@@ -89,15 +93,25 @@ pub fn convertir(pdfium: &Pdfium, catalogo: &Catalogo, datos: &[u8], op: &Opcion
         paginas.push(Hoja::leer(&doc, id, &pagina));
     }
 
+    // Las letras que usa cada fuente en todo el documento y, de las que no están en el equipo, también su dibujo
+    let mut letras = Letras::default();
+    for h in &paginas {
+        if let Some(p) = &h.interpretado {
+            letras.apuntar(p, &h.leidas);
+        }
+    }
+    let faltan = paginas.iter().filter_map(|h| h.interpretado.as_ref()).flat_map(|p| &p.fuentes).filter(|f| f.traba.is_none() && !f.restringida && !catalogo.tiene(&f.nombre));
+    letras.contornos = crate::completar::contornos(pdfium, datos, op.clave, &faltan.map(|f| f.nombre.clone()).collect());
+
     // Se escribe, se compara y, si algún campo no se ve igual, se repite dejando ese texto como estaba
     let mut intento = 0;
     loop {
         a_tiempo()?;
         let mut nuevo = doc.clone();
-        let mut fuentes = Incrustadas::default();
+        let mut fuentes = Incrustadas::new(&letras);
         let mut todos = Vec::new();
         for (i, h) in paginas.iter_mut().enumerate() {
-            let hechos = h.escribir(&mut nuevo, i + 1, catalogo, &mut fuentes, op.importes_a_la_derecha).map_err(|_| Error::PdfDanado)?;
+            let hechos = h.escribir(&mut nuevo, i + 1, catalogo, &mut fuentes, op.enlaces_editables).map_err(|_| Error::PdfDanado)?;
             todos.extend(hechos);
         }
         let n = todos.len();
@@ -126,13 +140,14 @@ pub fn convertir(pdfium: &Pdfium, catalogo: &Catalogo, datos: &[u8], op: &Opcion
         let letras = paginas.iter().map(Hoja::letras).sum();
         let editables: usize = paginas.iter().map(|h| h.editables).sum();
         let campos_misma_letra = paginas.iter().flat_map(|h| &h.campos).filter(|(_, c)| c.misma_letra).count();
+        let campos_completados = paginas.iter().flat_map(|h| &h.campos).filter(|(_, c)| c.completada).count();
         let motivos = paginas.iter().fold(Motivos::default(), |m, h| h.motivos(m));
-        return Ok(Convertido { pdf, paginas: ids.len(), campos: n, campos_misma_letra, fidelidad, letras_fijas: letras - editables.min(letras), letras, motivos, quitado });
+        return Ok(Convertido { pdf, paginas: ids.len(), campos: n, campos_misma_letra, campos_completados, fidelidad, letras_fijas: letras - editables.min(letras), letras, motivos, quitado });
     }
 }
 
 /// Cifra el PDF con AES-256, el método actual de la norma, que leen Adobe, Chrome y Edge.
-fn proteger(mut doc: Document, clave: &str) -> Option<Vec<u8>> {
+pub(crate) fn proteger(mut doc: Document, clave: &str) -> Option<Vec<u8>> {
     let mut llave = [0u8; 32];
     let mut id = [0u8; 16];
     getrandom::fill(&mut llave).ok()?;
@@ -166,6 +181,8 @@ struct Hoja {
     caja: Caja,
     giro: i64,
     intocables: HashSet<usize>,
+    /// Símbolos que la fuente del campo no tiene.
+    simbolos: HashSet<usize>,
     lineas: Vec<Linea>,
     campos: Vec<(usize, Campo)>,
     editables: usize,
@@ -182,7 +199,10 @@ impl Hoja {
                 }
                 let (Ok((x, y)), Some(u)) = (c.origin(), c.unicode_char()) else { continue };
                 let (x, y) = (x.value as f64, y.value as f64);
-                leidas.poner(x, y, u);
+                // El alto solo sirve para comparar fuentes: basta con el del texto sin girar
+                let recta = c.matrix().is_ok_and(|m| m.b().abs() < 1e-4 && m.c().abs() < 1e-4);
+                let alto = c.tight_bounds().ok().filter(|_| recta).map(|r| r.height().value as f64).filter(|a| *a > 0.0);
+                leidas.poner(x, y, u, alto);
                 if let Ok(k) = c.fill_color() {
                     colores.push((x, y, [k.red(), k.green(), k.blue()].map(|v| v as f64 / 255.0)));
                 }
@@ -190,7 +210,7 @@ impl Hoja {
         }
         let interpretado = interpretar(doc, id).filter(|p| !p.glifos.is_empty());
         let (caja, giro) = medidas(doc, id);
-        Hoja { id, interpretado, leidas, colores, enlaces: enlaces(doc, id), caja, giro, intocables: HashSet::new(), lineas: Vec::new(), campos: Vec::new(), editables: 0 }
+        Hoja { id, interpretado, leidas, colores, enlaces: enlaces(doc, id), caja, giro, intocables: HashSet::new(), simbolos: HashSet::new(), lineas: Vec::new(), campos: Vec::new(), editables: 0 }
     }
 
     /// Letras visibles de la página, sin contar espacios.
@@ -214,6 +234,8 @@ impl Hoja {
                 &mut m.enlace
             } else if self.intocables.contains(&i) {
                 &mut m.aspecto
+            } else if self.simbolos.contains(&i) {
+                &mut m.simbolos
             } else {
                 &mut m.otros
             };
@@ -222,17 +244,35 @@ impl Hoja {
         m
     }
 
-    fn escribir(&mut self, doc: &mut Document, numero: usize, catalogo: &Catalogo, fuentes: &mut Incrustadas, importes: bool) -> lopdf::Result<Vec<Object>> {
+    fn escribir(&mut self, doc: &mut Document, numero: usize, catalogo: &Catalogo, fuentes: &mut Incrustadas, enlaces_editables: bool) -> lopdf::Result<Vec<Object>> {
         let Some(p) = &self.interpretado else { return Ok(Vec::new()) };
-        self.lineas = agrupar(p, &self.leidas, &self.enlaces, &self.intocables, self.caja, importes);
+        let fijos: &[Caja] = if enlaces_editables { &[] } else { &self.enlaces };
+        self.lineas = agrupar(p, &self.leidas, fijos, &self.intocables, self.caja);
+        // Un símbolo que no se podría volver a escribir se queda fijo en la página, y el resto de la línea se edita
+        let sin_dibujo = fuentes.sin_dibujo(doc, catalogo, p, &self.leidas, &self.lineas);
+        if !sin_dibujo.is_empty() {
+            self.simbolos.extend(sin_dibujo);
+            let fijas = self.intocables.union(&self.simbolos).copied().collect();
+            self.lineas = agrupar(p, &self.leidas, fijos, &fijas, self.caja);
+        }
+        let en_enlace = |l: &Linea| l.glifos.iter().any(|&g| self.enlaces.iter().any(|z| dentro(z, p.glifos[g].centro())));
+        for l in self.lineas.iter_mut().filter(|l| l.giro == 0 && en_enlace(l)) {
+            l.subrayado = p.trazos.iter().position(|t| es_subrayado(&t.caja, l));
+        }
         let color = |(x, y): (f64, f64)| self.colores.iter().find(|c| (c.0 - x).abs() < 0.3 && (c.1 - y).abs() < 0.3).map(|c| c.2);
-        self.campos = campos(doc, self.id, numero, p, &self.lineas, color, catalogo, fuentes);
+        self.campos = campos(doc, self.id, numero, p, &self.leidas, &self.lineas, color, catalogo, fuentes);
         let quitar: HashSet<usize> = self.campos.iter().flat_map(|(l, _)| &self.lineas[*l].glifos).copied().collect();
         self.editables = quitar.iter().filter(|&&g| visible(&p.glifos[g])).count();
-        p.reescribir(doc, self.id, &quitar)?;
+        let trazos: HashSet<usize> = self.campos.iter().filter_map(|(l, _)| self.lineas[*l].subrayado).collect();
+        p.reescribir(doc, self.id, &quitar, &trazos)?;
         let nuevos: Vec<Object> = self.campos.iter().map(|(_, c)| c.id.into()).collect();
         if !nuevos.is_empty() {
             let mut notas = doc.get_dictionary(self.id).ok().and_then(|d| codigos::lista(doc, d, b"Annots")).cloned().unwrap_or_default();
+            // Un enlace encima del campo no dejaría pinchar en él para editarlo
+            notas.retain(|o| {
+                let enlace = codigos::diccionario(doc, o).and_then(|d| zona_de_enlace(doc, d));
+                !enlace.is_some_and(|z| quitar.iter().any(|&g| dentro(&z, p.glifos[g].centro())))
+            });
             notas.extend(nuevos.iter().cloned());
             doc.get_dictionary_mut(self.id)?.set("Annots", notas);
         }
@@ -319,7 +359,7 @@ fn color_de_fondo(im: &image::RgbImage) -> image::Rgb<u8> {
 }
 
 /// Zona visible de la hoja y su giro (0, 90, 180 o 270), propios o heredados.
-fn medidas(doc: &Document, pagina: ObjectId) -> (Caja, i64) {
+pub(crate) fn medidas(doc: &Document, pagina: ObjectId) -> (Caja, i64) {
     let heredado = |k: &[u8]| {
         let mut d = doc.get_dictionary(pagina).ok();
         for _ in 0..50 {
@@ -344,16 +384,24 @@ fn medidas(doc: &Document, pagina: ObjectId) -> (Caja, i64) {
     (visible, giro.rem_euclid(360))
 }
 
-/// Las zonas con un enlace: su texto no se edita.
+/// Las zonas con un enlace.
 fn enlaces(doc: &Document, pagina: ObjectId) -> Vec<Caja> {
     let Some(notas) = doc.get_dictionary(pagina).ok().and_then(|d| codigos::lista(doc, d, b"Annots")) else { return Vec::new() };
-    notas
-        .iter()
-        .filter_map(|o| codigos::diccionario(doc, o))
-        .filter(|d| codigos::nombre(doc, d, b"Subtype") == "Link")
-        .filter_map(|d| match codigos::numeros(doc, d, b"Rect")?.as_slice() {
-            &[a, b, c, d] => Some([a.min(c), b.min(d), a.max(c), b.max(d)]),
-            _ => None,
-        })
-        .collect()
+    notas.iter().filter_map(|o| zona_de_enlace(doc, codigos::diccionario(doc, o)?)).collect()
+}
+
+fn zona_de_enlace(doc: &Document, nota: &Dictionary) -> Option<Caja> {
+    if codigos::nombre(doc, nota, b"Subtype") != "Link" {
+        return None;
+    }
+    match codigos::numeros(doc, nota, b"Rect")?.as_slice() {
+        &[a, b, c, d] => Some([a.min(c), b.min(d), a.max(c), b.max(d)]),
+        _ => None,
+    }
+}
+
+/// Una raya fina justo debajo de la línea, de más o menos su largo.
+fn es_subrayado(z: &Caja, l: &Linea) -> bool {
+    let (ancho, largo) = (z[2] - z[0], l.fin - l.inicio);
+    z[3] - z[1] <= 0.16 * l.cuerpo && z[1] > l.base - 0.3 * l.cuerpo && z[3] < l.base + 0.05 * l.cuerpo && z[0] > l.inicio - 1.5 && z[2] < l.fin + 1.5 && ancho > 0.6 * largo
 }

@@ -1,0 +1,137 @@
+// Estilo Fluent (Windows 11), el mismo de «Conversor PDF a EPUB». Los controles son los de Slint con su estilo
+// «fluent», que toma el color de acento del sistema. Colores y medidas, de la guía de Windows 11 (WinUI 3).
+
+import { Palette } from "std-widgets.slint";
+
+export global Estilo {
+    // Con «El del sistema», Palette.color-scheme queda en «unknown» y los controles siguen al sistema: entonces se
+    // mira el fondo que ha puesto Slint para saber si es oscuro.
+    out property <bool> oscuro: Palette.color-scheme == ColorScheme.dark
+        || (Palette.color-scheme == ColorScheme.unknown && Palette.background == #1C1C1C);
+
+    // --- Colores (WinUI 3) ---
+    out property <brush> fondo: oscuro ? #202020 : #F3F3F3;              // Mica
+    out property <brush> capa: oscuro ? #2B2B2B : #FBFBFB;                // CardBackgroundFillColorDefault
+    out property <brush> capa_hover: oscuro ? #323232 : #F6F6F6;
+    out property <brush> borde_capa: oscuro ? #1C1C1C : #E5E5E5;          // CardStrokeColorDefault
+    out property <brush> borde_control: oscuro ? #FFFFFF8B : #00000073;   // ControlStrongStroke
+    out property <brush> separador: oscuro ? #FFFFFF15 : #0000000F;
+    out property <brush> texto: oscuro ? #FFFFFF : #1A1A1A;
+    out property <brush> texto_secundario: oscuro ? #CFCFCF : #5D5D5D;
+    out property <brush> acento: Palette.accent-background;
+    out property <brush> en_acento: Palette.accent-foreground;
+    out property <brush> acento_suave: oscuro ? #FFFFFF0F : #0000000A;   // SubtleFillColorSecondary
+    out property <brush> boton_sutil_hover: oscuro ? #FFFFFF0F : #0000000A;
+    out property <brush> marcado: oscuro ? #FFFFFF22 : #0000001A;
+    out property <brush> boton_sutil_pulsado: oscuro ? #FFFFFF0B : #00000006;
+
+    // Estados (InfoBar de WinUI: SystemFillColorSuccess/Caution/Critical y sus fondos)
+    out property <color> exito: oscuro ? #6CCB5F : #0F7B0F;
+    out property <color> exito_fondo: oscuro ? #393D1B : #DFF6DD;
+    out property <color> aviso: oscuro ? #FCE100 : #9D5D00;
+    out property <color> aviso_fondo: oscuro ? #433519 : #FFF4CE;
+    out property <color> error: oscuro ? #FF99A4 : #C42B1C;
+    out property <color> error_fondo: oscuro ? #442726 : #FDE7E9;
+    out property <color> neutro: oscuro ? #CFCFCF : #5D5D5D;
+    out property <color> neutro_fondo: oscuro ? #FFFFFF0F : #0000000A;
+    // Texto sobre esos fondos: en Fluent, el normal (el color va en el icono)
+    out property <color> en_exito_fondo: oscuro ? #FFFFFF : #1A1A1A;
+    out property <color> en_aviso_fondo: oscuro ? #FFFFFF : #1A1A1A;
+    out property <color> en_error_fondo: oscuro ? #FFFFFF : #1A1A1A;
+    out property <color> en_neutro_fondo: oscuro ? #FFFFFF : #1A1A1A;
+    out property <color> en_acento_suave: oscuro ? #FFFFFF : #1A1A1A;
+
+    // Tamaño del texto (1 = 100 %): el del sistema o el de Configuración. Lo pone la ventana (app.slint). Solo crece la letra
+    // (y lo que depende de ella), no los márgenes ni los iconos, como hace Windows con su «Tamaño del texto».
+    in_out property <float> escala_texto: 1;
+    // --- Letra (rampa tipográfica de Windows 11; Segoe UI Variable en Windows) ---
+    out property <length> letra_titulo: 28px * escala_texto;         // Title
+    out property <int> peso_titulo: 600;
+    out property <length> letra_subtitulo: 20px * escala_texto;      // Subtitle
+    out property <length> letra_grande: 20px * escala_texto;
+    out property <length> letra_cuerpo: 14px * escala_texto;         // Body
+    out property <length> letra_secundaria: 12px * escala_texto;     // Caption
+    out property <int> peso_fuerte: 600;              // Body Strong
+    out property <length> letra_cifra: 28px * escala_texto;
+
+    // --- Medidas ---
+    out property <length> margen: 32px;               // margen lateral de cada página
+    out property <length> radio_capa: 8px;            // OverlayCornerRadius
+    out property <length> radio_control: 4px;         // ControlCornerRadius
+    out property <length> separacion_tarjetas: 4px;   // entre tarjetas de Configuración
+    out property <length> icono: 20px;
+    // Iconos de la barra superior (Volver, Configuración): a juego con el título, que sigue el tamaño del texto
+    out property <length> icono_barra: 24px * escala_texto;
+}
+
+/// Iconos de Fluent System Icons (microsoft/fluentui-system-icons, MIT), descargados con herramientas/iconos.sh.
+export global Iconos {
+    out property <image> abrir: @image-url("iconos/abrir.svg");
+    out property <image> guardar: @image-url("iconos/guardar.svg");
+    out property <image> deshacer: @image-url("iconos/deshacer.svg");
+    out property <image> rehacer: @image-url("iconos/rehacer.svg");
+    out property <image> borrar: @image-url("iconos/borrar.svg");
+    out property <image> acercar: @image-url("iconos/acercar.svg");
+    out property <image> alejar: @image-url("iconos/alejar.svg");
+    out property <image> anterior: @image-url("iconos/anterior.svg");
+    out property <image> siguiente: @image-url("iconos/siguiente.svg");
+    out property <image> desplegar: @image-url("iconos/desplegar.svg");
+    out property <image> subir: @image-url("iconos/subir.svg");
+    out property <image> a_la_izquierda: @image-url("iconos/a_la_izquierda.svg");
+    out property <image> al_centro: @image-url("iconos/al_centro.svg");
+    out property <image> a_la_derecha: @image-url("iconos/a_la_derecha.svg");
+    out property <image> cuerpo: @image-url("iconos/cuerpo.svg");
+    out property <image> separacion: @image-url("iconos/separacion.svg");
+    out property <image> justificar: @image-url("iconos/justificar.svg");
+}
+
+/// Botón sutil con solo un icono (SubtleButton de WinUI): fondo transparente que se marca al pasar el ratón.
+export component BotonIcono {
+    in property <image> icono;
+    in property <string> etiqueta;
+    /// Lo que se ve al dejar el ratón encima. Si no se da, la etiqueta.
+    in property <string> ayuda: root.etiqueta;
+    in property <bool> enabled: true;
+    /// Lado del icono: 18 px en las listas; más en la barra superior, junto al título
+    in property <length> lado: 18px;
+    /// Para los que se quedan puestos, como la alineación.
+    in property <bool> marcado;
+    callback clicked();
+
+    width: root.lado + 18px;
+    height: root.lado + 18px;
+    accessible_role: button;
+    accessible_label: root.etiqueta;
+    accessible_enabled: root.enabled;
+    accessible_checkable: root.marcado;
+    accessible_checked: root.marcado;
+    accessible_action_default => { if (root.enabled) { root.clicked(); } }
+    forward_focus: foco;
+
+    Rectangle {
+        border_radius: Estilo.radio_control;
+        background: toque.pressed ? Estilo.boton_sutil_pulsado : toque.has_hover ? Estilo.boton_sutil_hover : root.marcado ? Estilo.marcado : transparent;
+        border_width: foco.has_focus ? 2px : 0px;
+        border_color: Estilo.texto;
+    }
+    Image {
+        width: root.lado;
+        source: root.icono;
+        colorize: root.enabled ? Estilo.texto : Estilo.texto_secundario;
+        opacity: root.enabled ? 1 : 0.4;
+    }
+    toque := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+    Tooltip { text: @markdown("\{root.ayuda}"); }
+    foco := FocusScope {
+        // Sin esto, la primera pulsación del ratón solo daba el foco y no llegaba al TouchArea (hacía falta doble clic)
+        focus_on_click: false;
+        enabled: root.enabled;
+        key_pressed(e) => {
+            if (e.text == " " || e.text == "\n") { root.clicked(); return accept; }
+            return reject;
+        }
+    }
+}

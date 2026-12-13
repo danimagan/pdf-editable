@@ -3,8 +3,11 @@
 //! No sabe nada de la interfaz ni de la red. Nunca escribe en un registro el texto, el título ni el nombre de un
 //! documento: los errores solo dicen qué ha pasado.
 
+mod ajustar;
 pub mod archivos;
+mod aspecto;
 mod codigos;
+mod completar;
 mod contenido;
 mod convertir;
 mod escribir;
@@ -14,12 +17,14 @@ mod limpiar;
 mod lineas;
 mod tipografia;
 
+pub use ajustar::{Cambio, Cambios, Editor, LADO_MINIMO, Puesto};
+pub use aspecto::{Alineacion, Aspecto, Letra};
 pub use archivos::{SiExiste, es_pdf, escribir_seguro, expandir, ruta_editable};
 pub use convertir::{Convertido, Motivos, Opciones, convertir};
 pub use limpiar::Quitado;
 pub use lector::{Analisis, Pagina, analizar, cargar_pdfium};
 pub use pdfium_render::prelude::Pdfium;
-pub use tipografia::Catalogo;
+pub use tipografia::{Catalogo, EnEquipo};
 use std::time::Duration;
 
 /// Versión del programa.

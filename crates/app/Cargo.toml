@@ -1,0 +1,26 @@
+[package]
+name = "pdf-editable-app"
+description = "PDF Editable: la app de Windows"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+name = "pdf_editable_app"
+
+[[bin]]
+name = "pdf-editable-app"
+path = "src/main.rs"
+
+[dependencies]
+nucleo = { path = "../nucleo" }
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "renderer-femtovg", "renderer-software", "backend-winit", "accessibility"] }
+# Diálogo de abrir archivos del sistema
+rfd = "0.18"
+
+[dev-dependencies]
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+[build-dependencies]
+slint-build = "1.19"

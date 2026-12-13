@@ -22,7 +22,7 @@ fn main() {
         let n = i + 1;
         let datos = std::fs::read(&ruta).unwrap_or_default();
         let t = Instant::now();
-        let op = Opciones { clave: None, mantener_clave: true, limites: Limites::NINGUNO, importes_a_la_derecha: false };
+        let op = Opciones { clave: None, mantener_clave: true, limites: Limites::NINGUNO, enlaces_editables: true };
         // Un fallo del programa en un documento no para los demás
         let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| convertir(&pdfium, &catalogo, &datos, &op)));
         let ms = t.elapsed().as_millis();
@@ -32,8 +32,8 @@ fn main() {
             Ok(Ok(c)) => {
                 let m = c.motivos;
                 println!(
-                    "doc-{n:02} estado=ok pag={} campos={} misma={} fidelidad={:.2} letras={} fijas={} enlace={} tipotres={} sinanchos={} codificacion={} oculto={} aspecto={} otros={} firmas={} activo={} adjuntos={} ms={ms} kbantes={} kbdespues={}",
-                    c.paginas, c.campos, c.campos_misma_letra, c.fidelidad * 100.0, c.letras, c.letras_fijas, m.enlace, m.tipo3, m.sin_anchos, m.codificacion, m.oculto, m.aspecto, m.otros,
+                    "doc-{n:02} estado=ok pag={} campos={} misma={} completados={} fidelidad={:.2} letras={} fijas={} enlace={} tipotres={} sinanchos={} codificacion={} oculto={} aspecto={} simbolos={} otros={} firmas={} activo={} adjuntos={} ms={ms} kbantes={} kbdespues={}",
+                    c.paginas, c.campos, c.campos_misma_letra, c.campos_completados, c.fidelidad * 100.0, c.letras, c.letras_fijas, m.enlace, m.tipo3, m.sin_anchos, m.codificacion, m.oculto, m.aspecto, m.simbolos, m.otros,
                     c.quitado.firmas, c.quitado.activo as u8, c.quitado.adjuntos as u8, datos.len() / 1024, c.pdf.len() / 1024
                 );
                 if let Some(s) = &salida {

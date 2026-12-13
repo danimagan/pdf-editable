@@ -15,6 +15,9 @@ lopdf = { version = "0.48", default-features = false }
 getrandom = "0.4"
 # Leer las fuentes
 skrifa = "0.50"
+# Completar las fuentes que el PDF lleva recortadas
+write-fonts = "0.50"
+kurbo = "0.13"
 # Comparar el dibujo del original y del nuevo
 image = { version = "0.25", default-features = false }
 

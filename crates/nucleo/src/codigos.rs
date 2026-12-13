@@ -25,6 +25,10 @@ pub struct Fuente {
     pub serifa: bool,
     pub cursiva: bool,
     pub negrita: bool,
+    /// Solo lo dice una marca del PDF, que a menudo está puesta en letras normales.
+    pub quiza_negrita: bool,
+    /// Su licencia no deja editar con ella: sus letras no se copian a la fuente de los campos.
+    pub restringida: bool,
     codigos: Codigos,
     anchos: HashMap<u32, f64>,
     ancho_resto: f64,
@@ -63,10 +67,7 @@ impl Fuente {
         let vacio = Dictionary::new();
         let d = diccionario(doc, objeto).unwrap_or(&vacio);
         let nombre = nombre(doc, d, b"BaseFont");
-        let nombre = match nombre.split_once('+') {
-            Some((p, resto)) if p.len() == 6 && p.bytes().all(|b| b.is_ascii_uppercase()) => resto.to_string(),
-            _ => nombre,
-        };
+        let nombre = sin_recorte(&nombre).to_string();
         let unicode = flujo(doc, d, b"ToUnicode").map(|c| leer_unicode(&c)).unwrap_or_default();
         let mut f = Fuente {
             objeto: objeto.clone(),
@@ -76,6 +77,8 @@ impl Fuente {
             serifa: false,
             cursiva: false,
             negrita: false,
+            quiza_negrita: false,
+            restringida: false,
             codigos: Codigos::Simple,
             anchos: HashMap::new(),
             ancho_resto: 0.0,
@@ -121,8 +124,11 @@ impl Fuente {
         let dato = |k: &[u8]| d.get(k).ok().and_then(|o| numero(doc, o)).unwrap_or(0.0);
         let senales = dato(b"Flags") as i64;
         (self.fija, self.serifa) = (senales & 1 != 0, senales & 2 != 0);
-        self.cursiva = senales & 64 != 0 || dato(b"ItalicAngle") != 0.0;
-        self.negrita = senales & (1 << 18) != 0 || dato(b"FontWeight") >= 600.0;
+        // Hay PDF con ángulos imposibles, de miles de grados
+        self.cursiva = senales & 64 != 0 || (1.0..45.0).contains(&dato(b"ItalicAngle").abs());
+        self.negrita = dato(b"FontWeight") >= 600.0;
+        self.quiza_negrita = senales & (1 << 18) != 0;
+        self.restringida = flujo(doc, d, b"FontFile2").is_some_and(|f| crate::tipografia::no_deja_editar(&f));
     }
 
     fn compuesta(&mut self, doc: &Document, d: &Dictionary) {
@@ -195,6 +201,14 @@ impl Fuente {
             i += largo;
         }
         v
+    }
+}
+
+/// El nombre de una fuente sin el prefijo de las recortadas: `ABCDEF+Arial` → `Arial`.
+pub fn sin_recorte(nombre: &str) -> &str {
+    match nombre.split_once('+') {
+        Some((p, resto)) if p.len() == 6 && p.bytes().all(|b| b.is_ascii_uppercase()) => resto,
+        _ => nombre,
     }
 }
 
@@ -424,7 +438,7 @@ pub fn descomprimir(s: &lopdf::Stream) -> Vec<u8> {
     if s.dict.has(b"Filter") { s.decompressed_content_with_limit(MAX_FLUJO).unwrap_or_default() } else { s.content.clone() }
 }
 
-fn flujo(doc: &Document, d: &Dictionary, clave: &[u8]) -> Option<Vec<u8>> {
+pub fn flujo(doc: &Document, d: &Dictionary, clave: &[u8]) -> Option<Vec<u8>> {
     doc.dereference(d.get(clave).ok()?).ok()?.1.as_stream().ok().map(descomprimir)
 }
 

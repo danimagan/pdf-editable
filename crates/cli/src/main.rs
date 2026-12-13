@@ -17,6 +17,7 @@ Opciones:
   --max-paginas <n>    páginas como mucho (por defecto 30; 0 = sin límite)
   --clave              lee de la entrada estándar la contraseña de los PDF que la pidan
   --quitar-clave       el editable de esos PDF sale sin contraseña (por defecto, con la misma)
+  --conservar-enlaces  los enlaces siguen abriéndose y su texto no se edita
   --analizar           solo cuenta las páginas y dice si son digitales o escaneadas
   --pdfium <carpeta>   carpeta donde está la biblioteca PDFium
   --fuentes <carpeta>  otra carpeta donde buscar fuentes
@@ -27,7 +28,7 @@ Opciones:
 fn main() -> ExitCode {
     let mut rutas = Vec::new();
     let (mut analizar, mut subcarpetas, mut pdfium) = (false, true, None);
-    let (mut pedir, mut mantener_clave, mut si_existe) = (false, true, SiExiste::default());
+    let (mut pedir, mut mantener_clave, mut enlaces_editables, mut si_existe) = (false, true, true, SiExiste::default());
     let mut fuentes = Catalogo::carpetas_del_sistema();
     let mut limites = Limites::default();
     let mut args = std::env::args_os().skip(1);
@@ -43,6 +44,7 @@ fn main() -> ExitCode {
             }
             Some("--analizar") => analizar = true,
             Some("--clave") => pedir = true,
+            Some("--conservar-enlaces") => enlaces_editables = false,
             Some("--quitar-clave") => mantener_clave = false,
             Some("--sin-subcarpetas") => subcarpetas = false,
             Some("--si-existe") => match args.next().as_deref().and_then(|v| v.to_str()) {
@@ -96,7 +98,7 @@ fn main() -> ExitCode {
                 println!("{nombre}: ya existe el editable, se deja como está");
                 continue;
             };
-            conversion(&pdfium, &catalogo, &ruta, &destino, clave, mantener_clave, limites)
+            conversion(&pdfium, &catalogo, &ruta, &destino, &Opciones { clave, mantener_clave, limites, enlaces_editables })
         };
         println!("{nombre}: {}", hecho.unwrap_or_else(|e| {
             bien = false;
@@ -137,16 +139,11 @@ fn conversion(
     catalogo: &Catalogo,
     ruta: &Path,
     destino: &Path,
-    clave: Option<&str>,
-    mantener_clave: bool,
-    limites: Limites,
+    op: &Opciones,
 ) -> Result<String, nucleo::Error> {
     let datos = leer(ruta)?;
-    // Provisional, mientras se decide: con la variable DERECHA, los importes en columna se alinean a la derecha
-    let importes_a_la_derecha = std::env::var_os("DERECHA").is_some();
-    let convertir = |clave| nucleo::convertir(pdfium, catalogo, &datos, &Opciones { clave, mantener_clave, limites, importes_a_la_derecha });
-    let c = match convertir(None) {
-        Err(nucleo::Error::Protegido) if clave.is_some() => convertir(clave)?,
+    let c = match nucleo::convertir(pdfium, catalogo, &datos, &Opciones { clave: None, ..*op }) {
+        Err(nucleo::Error::Protegido) if op.clave.is_some() => nucleo::convertir(pdfium, catalogo, &datos, op)?,
         otro => otro?,
     };
     nucleo::escribir_seguro(destino, &c.pdf)?;

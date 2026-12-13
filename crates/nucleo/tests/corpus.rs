@@ -1,7 +1,8 @@
 //! Pruebas con los documentos inventados de tests/corpus. Necesitan PDFium (herramientas/recursos.sh).
 
 use lopdf::{Document, LoadOptions, Object};
-use nucleo::{Catalogo, Error, Limite, Limites, Opciones, Pagina, analizar, cargar_pdfium, convertir};
+use nucleo::{Alineacion, Aspecto, Cambio, Catalogo, Editor, Error, Limite, Limites, Opciones, Pagina, analizar, cargar_pdfium, convertir};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 fn raiz() -> PathBuf {
@@ -46,7 +47,7 @@ fn documentos_inventados() {
     let mut carpetas = Catalogo::carpetas_del_sistema();
     carpetas.push("/usr/share/fonts".into());
     let catalogo = Catalogo::leer(&carpetas);
-    let op = Opciones { clave: None, mantener_clave: true, limites: Limites::default(), importes_a_la_derecha: false };
+    let op = Opciones { clave: None, mantener_clave: true, limites: Limites::default(), enlaces_editables: true };
     let pasar = |n: &str, op: &Opciones| convertir(&pdfium, &catalogo, &leer(n), op);
 
     for (nombre, minimo, dentro) in [
@@ -58,10 +59,30 @@ fn documentos_inventados() {
         let c = pasar(nombre, &Opciones { limites: Limites::NINGUNO, ..op }).unwrap();
         assert!(c.fidelidad > 0.98, "{nombre}: {}", c.fidelidad);
         assert!(c.campos >= minimo, "{nombre}: {} campos", c.campos);
-        assert_eq!(c.letras_fijas, c.motivos.enlace, "{nombre}: solo se queda fijo el texto de los enlaces");
-        let textos = textos_de_los_campos(&Document::load_mem(&c.pdf).unwrap());
+        assert_eq!(c.letras_fijas, 0, "{nombre}: todo el texto se puede editar");
+        let d = Document::load_mem(&c.pdf).unwrap();
+        comprobar_aspectos(&d, nombre);
+        let textos = textos_de_los_campos(&d);
         for t in dentro {
             assert!(textos.iter().any(|x| x == t), "{nombre}: falta «{t}»");
+        }
+    }
+
+    // Enlaces: su texto se edita y dejan de abrir nada, o siguen como estaban si se elige
+    let enlaces = |pdf: &[u8]| {
+        let d = Document::load_mem(pdf).unwrap();
+        d.objects.values().filter(|o| o.as_dict().is_ok_and(|d| d.get(b"Subtype").and_then(Object::as_name).is_ok_and(|n| n == b"Link"))).count()
+    };
+    let con_enlaces: Vec<&str> = ["nomina-es.pdf", "contrato-es.pdf", "rebut-ca.pdf"].into_iter().filter(|n| enlaces(&leer(n)) > 0).collect();
+    assert!(!con_enlaces.is_empty());
+    for n in con_enlaces {
+        let c = pasar(n, &Opciones { enlaces_editables: false, ..op }).unwrap();
+        assert_eq!((enlaces(&c.pdf), c.letras_fijas), (enlaces(&leer(n)), c.motivos.enlace), "{n}");
+        assert!(c.motivos.enlace > 0 && c.fidelidad > 0.98, "{n}");
+        let d = Document::load_mem(&pasar(n, &op).unwrap().pdf).unwrap();
+        for (_, id) in d.get_pages() {
+            let notas = d.get_dictionary(id).unwrap().get(b"Annots").unwrap().as_array().unwrap();
+            assert!(!notas.iter().any(|o| d.get_dictionary(o.as_reference().unwrap()).unwrap().get(b"Subtype").unwrap().as_name().unwrap() == b"Link"), "{n}");
         }
     }
 
@@ -93,6 +114,184 @@ fn documentos_inventados() {
     assert_eq!(con(Some("otra"), true).err(), Some(Error::ClaveIncorrecta));
 
     assert_eq!(pasar("largo-31-paginas-es.pdf", &op).err(), Some(Error::Limite(Limite::Paginas)));
+
+    editor(&pdfium, &pasar("nomina-es.pdf", &op).unwrap());
+    aspectos(&pdfium, &catalogo, &pasar("contrato-es.pdf", &op).unwrap().pdf);
+
+    // Con contraseña, el editor la pide, la comprueba y la mantiene
+    assert_eq!(Editor::abrir(&igual, None).err(), Some(Error::Protegido));
+    assert_eq!(Editor::abrir(&igual, Some("otra")).err(), Some(Error::ClaveIncorrecta));
+    let guardado = Editor::abrir(&igual, Some("inventada")).unwrap().guardar(&BTreeMap::new()).unwrap();
+    assert_eq!((abre(&guardado, None), abre(&guardado, Some("inventada"))), (Err(Error::Protegido), Ok(1)));
+    assert_eq!(Editor::abrir(b"MZ", None).err(), Some(Error::NoEsPdf));
+    assert!(Editor::abrir(&leer("nomina-es.pdf"), None).unwrap().campos.is_empty());
+}
+
+/// Mover, cambiar de tamaño y borrar campos: se comprueba en el dibujo de la página.
+fn editor(pdfium: &nucleo::Pdfium, c: &nucleo::Convertido) {
+    const ESCALA: f32 = 2.0;
+    let e = Editor::abrir(&c.pdf, None).unwrap();
+    assert_eq!(e.campos.len(), c.campos);
+    let dibujar = |cambios: &[(u32, Cambio)]| e.dibujar(pdfium, &cambios.iter().cloned().collect(), 0, ESCALA).unwrap();
+    let antes = dibujar(&[]);
+    assert_eq!((antes.width(), antes.height()), ((e.paginas()[0].0 * 2.0).round() as u32, (e.paginas()[0].1 * 2.0).round() as u32));
+    // Tinta en una zona; se compara así porque las letras pueden caer en otra parte del píxel
+    let tinta = |im: &image::RgbImage, z: [f64; 4]| {
+        let z = z.map(|v| (v * ESCALA as f64) as u32);
+        (z[1]..z[3]).flat_map(|y| (z[0]..z[2]).map(move |x| (x, y))).map(|(x, y)| 255 - im.get_pixel(x, y)[1] as usize).sum::<usize>()
+    };
+    let campo = |t: &str| e.campos.iter().find(|p| p.aspecto.texto == t).unwrap_or_else(|| panic!("falta «{t}»"));
+    let [normal, derecha] = ["Persona Inventada Ejemplo", "1.234,50"].map(campo);
+    let vertical = campo("Inscrita en un registro inventado, tomo 0, folio 0, hoja X-00000");
+    assert!(derecha.aspecto.alineacion == Alineacion::Derecha && normal.aspecto.alineacion == Alineacion::Izquierda && vertical.zona[3] - vertical.zona[1] > vertical.zona[2] - vertical.zona[0]);
+
+    for p in [normal, derecha, vertical] {
+        let z = p.zona;
+        let entera = tinta(&antes, z);
+        assert!(entera > 1000);
+
+        // Borrado: su sitio queda vacío
+        let borrado = dibujar(&[(p.id, Cambio::borrar())]);
+        assert!(tinta(&borrado, z) * 20 < entera, "{}", p.aspecto.texto);
+
+        // Movido a una parte vacía de la hoja: deja su sitio y se ve igual en el nuevo
+        let (dx, dy) = (60.0 - z[0], 560.0 - z[1]);
+        let destino = [z[0] + dx, z[1] + dy, z[2] + dx, z[3] + dy];
+        if destino[3] < 780.0 {
+            let movido = dibujar(&[(p.id, Cambio::mover(destino))]);
+            let d = tinta(&movido, destino);
+            assert!(tinta(&movido, z) * 20 < entera && d.abs_diff(entera) * 20 < entera, "{}: {d} de {entera}", p.aspecto.texto);
+        }
+
+        // Más grande: el texto no se estira ni cambia de sitio
+        let girado = std::ptr::eq(p, vertical);
+        let grande = if girado { [z[0] - 4.0, z[1] - 20.0, z[2] + 4.0, z[3]] } else if p.aspecto.alineacion == Alineacion::Derecha { [z[0] - 20.0, z[1] - 3.0, z[2], z[3] + 3.0] } else { [z[0], z[1] - 3.0, z[2] + 20.0, z[3] + 3.0] };
+        let im = dibujar(&[(p.id, Cambio::mover(grande))]);
+        let cambian = antes.pixels().zip(im.pixels()).filter(|(a, b)| a[1].abs_diff(b[1]) > 96).count();
+        assert!(cambian < 40, "{}: {cambian} píxeles", p.aspecto.texto);
+    }
+
+    // Guardado: un campo menos, el movido en su zona nueva y los demás igual
+    let nueva = [60.0, 560.0, 260.0, 574.0];
+    let pdf = e.guardar(&BTreeMap::from([(normal.id, Cambio::mover(nueva)), (derecha.id, Cambio::borrar())])).unwrap();
+    let f = Editor::abrir(&pdf, None).unwrap();
+    assert_eq!(f.campos.len(), e.campos.len() - 1);
+    assert!(f.campos.iter().all(|p| p.id != derecha.id));
+    let z = f.campos.iter().find(|p| p.id == normal.id).unwrap().zona;
+    assert!(z.iter().zip(nueva).all(|(a, b)| (a - b).abs() < 0.01), "{z:?}");
+    let d = Document::load_mem(&pdf).unwrap();
+    let form = d.get_dictionary(d.catalog().unwrap().get(b"AcroForm").unwrap().as_reference().unwrap()).unwrap();
+    assert_eq!(form.get(b"Fields").unwrap().as_array().unwrap().len(), f.campos.len());
+}
+
+/// Tipografía, tamaño, separación, alineación y texto: se comprueba dónde cae la tinta de la línea cambiada.
+fn aspectos(pdfium: &nucleo::Pdfium, catalogo: &Catalogo, pdf: &[u8]) {
+    const ESCALA: f32 = 4.0;
+    let mut e = Editor::abrir(pdf, None).unwrap();
+    let p = e.campos.iter().filter(|p| p.aspecto.alineacion == Alineacion::Justificada).max_by_key(|p| p.aspecto.texto.len()).expect("el contrato está justificado").clone();
+    assert!(p.aspecto.justificado_a.is_some() && !p.aspecto.letra.is_empty() && e.campos.iter().any(|p| p.aspecto.alineacion == Alineacion::Izquierda));
+    let id = p.id;
+    let base = e.aspecto(&p, None).clone();
+    // Izquierda, derecha y base de la tinta de la primera letra en la zona del campo, en puntos
+    let medir = |e: &Editor, c: Option<Cambio>| {
+        let z = c.as_ref().and_then(|c| c.zona).unwrap_or(p.zona);
+        // Sin los demás campos, para no contar la tinta de las líneas vecinas
+        let solo = e.campos.iter().filter(|o| o.id != id).map(|o| (o.id, Cambio::borrar())).chain(c.map(|c| (id, c))).collect();
+        let im = e.dibujar(pdfium, &solo, p.pagina, ESCALA).unwrap();
+        let k = ESCALA as f64;
+        let t: Vec<(u32, u32)> = ((z[1] * k) as u32..(z[3] * k) as u32).flat_map(|y| ((z[0] * k) as u32..(z[2] * k) as u32).map(move |x| (x, y))).filter(|(x, y)| im.get_pixel(*x, *y)[1] < 128).collect();
+        let izquierda = t.iter().map(|t| t.0).min().unwrap();
+        let abajo = t.iter().filter(|t| t.0 < izquierda + (4.0 * k) as u32).map(|t| t.1).max().unwrap();
+        (izquierda as f64 / k, t.iter().map(|t| t.0).max().unwrap() as f64 / k, abajo as f64 / k)
+    };
+    let antes = medir(&e, None);
+    let poner = |e: &Editor, a: Aspecto| e.a_aspecto(id, None, a).unwrap();
+
+    // Escrito de nuevo tal cual, queda en su sitio
+    let igual = medir(&e, Some(poner(&e, base.clone())));
+    assert!((igual.0 - antes.0).abs() < 0.6 && (igual.1 - antes.1).abs() < 0.8 && (igual.2 - antes.2).abs() < 0.3, "{antes:?} → {igual:?}");
+    // Con otro texto, se justifica de nuevo al mismo ancho
+    let otro = poner(&e, Aspecto { texto: base.texto.replacen(' ', " y ", 1), ..base.clone() });
+    let m = medir(&e, Some(otro));
+    assert!((m.0 - antes.0).abs() < 0.6 && (m.1 - antes.1).abs() < 1.2, "{antes:?} → {m:?}");
+
+    // La caja llega justo hasta donde acaba el texto, y en el PDF deja sitio para alargarlo en Chrome
+    assert!((p.zona[2] - antes.1 - 1.0).abs() < 1.0, "{:?} {antes:?}", p.zona);
+    let rect = |pdf: &[u8]| {
+        let d = Document::load_mem(pdf).unwrap();
+        let c = d.objects.iter().find(|(i, _)| i.0 == id).unwrap().1.as_dict().unwrap();
+        c.get(b"Rect").unwrap().as_array().unwrap().iter().map(|o| o.as_float().unwrap() as f64).collect::<Vec<_>>()
+    };
+    let ancho = |r: Vec<f64>| r[2] - r[0];
+    let original = ancho(rect(pdf));
+    assert!(original > p.zona[2] - p.zona[0] + 20.0);
+    let z = p.zona;
+    let movido = e.a_zona(id, None, [z[0] + 5.0, z[1], z[2] + 5.0, z[3]]).unwrap();
+    let y = Aspecto { texto: base.texto.replacen(' ', " y ", 1), ..base.clone() };
+    for c in [movido, poner(&e, y)] {
+        assert!((ancho(rect(&e.guardar(&BTreeMap::from([(id, c)])).unwrap())) - original).abs() < 0.01);
+    }
+
+    // Alineación, según la caja. Justificado, también al estrecharla
+    let corto = Aspecto { texto: "Hola a todos".into(), palabras: 0.0, ..base.clone() };
+    let z = p.zona;
+    for (alineacion, hueco) in [(Alineacion::Izquierda, 0.0), (Alineacion::Centro, 0.5), (Alineacion::Derecha, 1.0)] {
+        let m = medir(&e, Some(poner(&e, Aspecto { alineacion, ..corto.clone() })));
+        let (a, b) = (m.0 - z[0], z[2] - m.1);
+        assert!((a / (a + b) - hueco).abs() < 0.02, "{alineacion:?}: {a} y {b}");
+    }
+    let c = poner(&e, Aspecto { alineacion: Alineacion::Justificada, justificado_a: None, ..corto.clone() });
+    let estrecho = e.a_zona(id, Some(&c), [z[0], z[1], z[0] + 80.0, z[3]]).unwrap();
+    let m = medir(&e, Some(estrecho.clone()));
+    assert!((m.1 - z[0] - 79.0).abs() < 1.0 && e.cabe(&p, Some(&estrecho)), "{m:?}");
+    assert!(!e.cabe(&p, Some(&e.a_zona(id, None, [z[0], z[1], z[0] + 80.0, z[3]]).unwrap())));
+
+    // Separación y tamaño: el texto crece, y la base no se mueve
+    let suelto = Aspecto { alineacion: Alineacion::Izquierda, ..corto.clone() };
+    let normal = medir(&e, Some(poner(&e, suelto.clone())));
+    let separado = medir(&e, Some(poner(&e, Aspecto { separacion: suelto.separacion + 100.0, ..suelto.clone() })));
+    assert!((separado.1 - normal.1 - 11.0 * 0.1 * suelto.cuerpo).abs() < 0.6, "{normal:?} → {separado:?}");
+    let grande = medir(&e, Some(poner(&e, Aspecto { cuerpo: suelto.cuerpo * 2.0, ..suelto.clone() })));
+    assert!(((grande.1 - grande.0) / (normal.1 - normal.0) - 2.0).abs() < 0.05 && (grande.2 - normal.2).abs() < 0.6, "{normal:?} → {grande:?}");
+
+    // Otra tipografía: del equipo, que se incrusta solo si se usa. Lo que no sabe dibujar se quita
+    let nueva = catalogo.elegibles().iter().find(|f| !e.letras().iter().any(|l| l.clave == f.clave)).unwrap().clave.clone();
+    assert!(e.traer(catalogo, &nueva) && !e.traer(catalogo, "NoExiste"));
+    let c = poner(&e, Aspecto { letra: nueva.clone(), texto: "Hola “tú” • 中".into(), ..suelto });
+    assert_eq!((e.faltan(&nueva, "a中"), c.aspecto.as_ref().unwrap().texto.as_str()), (vec!['中'], "Hola “tú” • "));
+    medir(&e, Some(c.clone()));
+    let (sin, con) = (e.guardar(&BTreeMap::new()).unwrap(), e.guardar(&BTreeMap::from([(id, c)])).unwrap());
+    let f = Editor::abrir(&con, None).unwrap();
+    let q = f.campos.iter().find(|q| q.aspecto.texto == "Hola “tú” • ").unwrap();
+    assert_eq!((q.aspecto.letra.as_str(), q.aspecto.alineacion), (nueva.as_str(), Alineacion::Izquierda));
+    let fuentes = |pdf: &[u8]| Document::load_mem(pdf).unwrap().objects.values().filter(|o| o.as_dict().is_ok_and(|d| d.has(b"FontFile2"))).count();
+    assert_eq!((fuentes(&con), Editor::abrir(&sin, None).unwrap().letras().len()), (fuentes(&sin) + 1, Editor::abrir(pdf, None).unwrap().letras().len()));
+    // Guardado y abierto, cada campo conserva su aspecto
+    for (a, b) in e.campos.iter().zip(&f.campos).filter(|(a, _)| a.id != id) {
+        assert_eq!(a.aspecto, b.aspecto);
+    }
+}
+
+/// Los campos solo usan lo que Adobe dibuja: ni espacios de color ni estados gráficos del documento. Y su alto deja el
+/// texto en su sitio al editarlo: el de la caja de la fuente, más dos puntos a cada lado.
+fn comprobar_aspectos(d: &Document, nombre: &str) {
+    for c in d.objects.values().filter_map(|o| o.as_dict().ok()).filter(|c| c.get(b"T").and_then(Object::as_str).is_ok_and(|t| t.starts_with(b"pe_"))) {
+        let n = d.dereference(d.dereference(c.get(b"AP").unwrap()).unwrap().1.as_dict().unwrap().get(b"N").unwrap()).unwrap().1.as_stream().unwrap();
+        let t = String::from_utf8_lossy(&n.decompressed_content().unwrap()).into_owned();
+        assert!(!t.contains(" cs\n") && !t.contains(" CS\n") && (!t.contains(" gs\n") || t.contains("/GS0 gs\n")), "{nombre}");
+        let da = String::from_utf8_lossy(c.get(b"DA").unwrap().as_str().unwrap()).into_owned();
+        let mut partes = da[1..].split(' ');
+        let (recurso, cuerpo) = (partes.next().unwrap(), partes.next().unwrap().parse::<f64>().unwrap());
+        let form = d.get_dictionary(d.catalog().unwrap().get(b"AcroForm").unwrap().as_reference().unwrap()).unwrap();
+        let fuentes = form.get(b"DR").unwrap().as_dict().unwrap().get(b"Font").unwrap().as_dict().unwrap();
+        let fuente = d.get_dictionary(fuentes.get(recurso.as_bytes()).unwrap().as_reference().unwrap()).unwrap();
+        let descriptor = d.get_dictionary(fuente.get(b"FontDescriptor").unwrap().as_reference().unwrap()).unwrap();
+        let num = |o: &Object| o.as_float().unwrap() as f64;
+        let caja: Vec<f64> = descriptor.get(b"FontBBox").unwrap().as_array().unwrap().iter().map(num).collect();
+        let r: Vec<f64> = c.get(b"Rect").unwrap().as_array().unwrap().iter().map(num).collect();
+        let alto = if c.has(b"MK") && c.get(b"MK").unwrap().as_dict().unwrap().get(b"R").unwrap().as_i64().unwrap() % 180 == 90 { r[2] - r[0] } else { r[3] - r[1] };
+        assert!((alto - 4.0 - (caja[3] - caja[1]) * cuerpo / 1000.0).abs() < 0.02, "{nombre}: {alto} {caja:?} {cuerpo}");
+    }
 }
 
 fn textos_de_los_campos(d: &Document) -> Vec<String> {

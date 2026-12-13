@@ -6,6 +6,8 @@ App para Windows 10 y 11 (64 bits), en [Rust](https://github.com/rust-lang/rust)
 |---|---|
 | `crates/nucleo` | Biblioteca que hace la conversión. Sin interfaz ni red |
 | `crates/cli` | Ejecutable de terminal `pdf-editable` |
+| `crates/app` | Ventana del editor de campos, con [Slint](https://github.com/slint-ui/slint). En desarrollo: aún no convierte |
+| `ui` | Pantallas `.slint` de esa ventana, su estilo y sus iconos |
 | `tests/corpus` | PDF inventados y su `SHA256SUMS`, los únicos que admite el control de privacidad |
 | `herramientas` | Recursos, corpus, control de privacidad y hooks de git |
 
@@ -19,9 +21,12 @@ App para Windows 10 y 11 (64 bits), en [Rust](https://github.com/rust-lang/rust)
 | `contenido.rs` | Órdenes de dibujo: dónde cae cada letra y cómo quitarla sin mover lo demás |
 | `codigos.rs` | Fuentes del PDF: letras, anchos y caracteres |
 | `estandar.rs` | Las 14 fuentes estándar, codificaciones y nombres de letras |
-| `lineas.rs` | Agrupa las letras en líneas: cada una, un campo |
-| `tipografia.rs` | Busca la fuente con la que se escribe al editar |
+| `lineas.rs` | Agrupa las letras en líneas: cada una, un campo. Decide hacia qué lado crece |
+| `tipografia.rs` | Busca la fuente con la que se escribe al editar: la misma o la de ancho más parecido |
+| `completar.rs` | Completa la fuente recortada del PDF: sus propias letras y, las que falten, de la más parecida |
 | `escribir.rs` | Crea los campos de formulario |
+| `ajustar.rs` | Motor del editor de campos: moverlos, estirarlos, borrarlos y cambiar su aspecto en un PDF ya convertido |
+| `aspecto.rs` | Texto, tipografía, tamaño, espaciado y alineación de un campo: cómo se leen y cómo se vuelven a escribir |
 
 ## ⚙️ Órdenes
 
@@ -45,7 +50,7 @@ herramientas/crear-corpus.sh              # solo si cambia el corpus
 ## 📐 Reglas
 
 - **Solo Windows:** ni versión, ni paquetes, ni CI para Linux.
-- **Lector prioritario:** [Adobe Acrobat](https://www.adobe.com/es/acrobat/pdf-reader.html) gratuito; Chrome y Edge son secundarios. Las pruebas automáticas usan [PDFium](https://pdfium.googlesource.com/pdfium/), que no demuestra nada sobre Adobe: todo cambio de formato de los campos necesita una prueba manual del usuario.
+- **Lector prioritario:** [Google Chrome](https://www.google.com/chrome/). Las pruebas automáticas usan su motor, [PDFium](https://pdfium.googlesource.com/pdfium/), así que valen para él. [Edge](https://www.microsoft.com/edge) es secundario. [Adobe Acrobat](https://www.adobe.com/es/acrobat/pdf-reader.html) gratuito también, y esas pruebas no demuestran nada sobre él: todo cambio de formato de los campos necesita ahí una prueba manual del usuario.
 - **Diseño:** toda elección la aprueba el usuario. Preséntale las opciones con pros y contras.
 - **Idioma:** documentación e interfaz, solo en español.
 - **Errores y registros:** nunca incluyen texto ni títulos de documentos.

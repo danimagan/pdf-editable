@@ -52,12 +52,28 @@ fn esquinas(c: &Caja, m: Matriz) -> [(f64, f64); 4] {
     [m.punto(c[0], c[1]), m.punto(c[2], c[1]), m.punto(c[2], c[3]), m.punto(c[0], c[3])]
 }
 
-/// Un recurso con nombre (espacio de color, estado gráfico…) que hace falta para repetir el aspecto de una letra.
+/// Un lado vertical, si lo es y tiene altura.
+fn lado(a: (f64, f64), b: (f64, f64)) -> Option<(f64, f64, f64)> {
+    ((a.0 - b.0).abs() < 0.5 && (a.1 - b.1).abs() >= ALTO_DE_BORDE).then(|| (a.0, a.1.min(b.1), a.1.max(b.1)))
+}
+
+/// Un relleno blanco no se ve sobre el papel.
+fn blanco(c: &Color) -> bool {
+    matches!(c, Color::Simple(v) if if v.len() == 4 { v.iter().all(|x| *x < 0.01) } else { v.iter().all(|x| *x > 0.99) })
+}
+
+/// Un color, reducido a lo que admite un campo. Adobe no dibuja los campos cuyo aspecto usa espacios de color del
+/// documento, así que los suyos se traducen a gris, RGB o CMYK.
 #[derive(Debug, Clone, PartialEq)]
-pub struct Recurso {
-    pub tipo: &'static str,
-    pub nombre: Vec<u8>,
-    pub objeto: Object,
+pub enum Color {
+    /// Uno, tres o cuatro números: gris, RGB o CMYK.
+    Simple(Vec<f64>),
+    /// De un espacio que no se sabe traducir (tintas, paletas…): se distingue por cómo está escrito.
+    Otro(Vec<u8>),
+}
+
+impl Color {
+    const NEGRO: &[f64] = &[0.0];
 }
 
 /// Todo lo que decide el aspecto de una letra, aparte de su posición.
@@ -69,19 +85,25 @@ pub struct Estilo {
     pub tamano: f64,
     /// Modo de dibujo (`Tr`): 0 relleno, 1 contorno, 2 los dos, 3 invisible, 4–7 recorte.
     pub modo: i64,
-    /// Órdenes de color de relleno, tal cual.
-    pub relleno: Vec<u8>,
-    /// Órdenes de contorno (color y grosor), solo si el modo lo usa.
-    pub contorno: Vec<u8>,
-    /// Órdenes `gs` que le afectan (transparencia…).
-    pub estados: Vec<u8>,
-    pub recursos: Vec<Recurso>,
+    pub relleno: Color,
+    /// Color y grosor del contorno, solo si el modo lo usa.
+    pub contorno: Option<(Color, f64)>,
+    pub efecto: Efecto,
+}
+
+/// Transparencia y mezcla con el fondo.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Efecto {
+    pub alfa: f64,
+    pub alfa_contorno: f64,
+    /// Nombre del modo de mezcla; vacío si es el normal.
+    pub mezcla: String,
 }
 
 impl Estilo {
     /// Se ve igual, aunque esté escrito de otra forma (el tamaño se compara aparte, ya en la página).
     pub fn parecido(&self, o: &Estilo) -> bool {
-        self.fuente == o.fuente && self.modo == o.modo && self.relleno == o.relleno && self.contorno == o.contorno && self.estados == o.estados && self.recursos == o.recursos
+        self.fuente == o.fuente && self.modo == o.modo && self.relleno == o.relleno && self.contorno == o.contorno && self.efecto == o.efecto
     }
 }
 
@@ -114,6 +136,15 @@ impl Glifo {
     }
 }
 
+/// Un rectángulo o una línea recta que la página dibuja suelto. Interesan los subrayados.
+pub struct Trazo {
+    pub caja: Caja,
+    pub color: Color,
+    flujo: usize,
+    /// Las órdenes que lo dibujan, de la primera a la última.
+    ordenes: (usize, usize),
+}
+
 enum Trozo {
     /// Un ajuste de posición de `TJ`, en milésimas.
     Salto(f64),
@@ -137,25 +168,31 @@ struct Flujo {
     usos: Vec<Uso>,
 }
 
-/// Un color: las órdenes que eligen su espacio y su valor, ya escritas, y los recursos que usan.
-#[derive(Clone, Default)]
-struct Color {
-    espacio: Vec<u8>,
-    valor: Vec<u8>,
-    recursos: Vec<Recurso>,
+/// Un espacio de color elegido con `cs`.
+#[derive(Clone)]
+enum Espacio {
+    /// Con uno, tres o cuatro componentes, equivalentes a gris, RGB o CMYK.
+    Conocido(usize),
+    Otro(Vec<u8>),
 }
 
-impl Color {
-    fn ordenes(&self) -> Vec<u8> {
-        [&self.espacio[..], &self.valor].concat()
+impl Espacio {
+    fn color(&self, o: &Operation, n: &[f64]) -> Color {
+        match self {
+            Espacio::Conocido(c) if n.len() == *c => Color::Simple(n.to_vec()),
+            Espacio::Conocido(_) => Color::Simple(Color::NEGRO.to_vec()),
+            Espacio::Otro(nombre) => Color::Otro([nombre, &b" "[..], &Content { operations: vec![o.clone()] }.encode().unwrap_or_default()].concat()),
+        }
     }
-}
 
-/// Una orden como texto del PDF, con un salto de línea detrás.
-fn escrita(o: &Operation) -> Vec<u8> {
-    let mut b = Content { operations: vec![o.clone()] }.encode().unwrap_or_default();
-    b.push(b'\n');
-    b
+    /// El color con el que empieza.
+    fn inicial(&self) -> Color {
+        match self {
+            Espacio::Conocido(4) => Color::Simple(vec![0.0, 0.0, 0.0, 1.0]),
+            Espacio::Conocido(c) => Color::Simple(vec![0.0; *c]),
+            Espacio::Otro(nombre) => Color::Otro(nombre.clone()),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -171,9 +208,13 @@ struct Estado {
     elevacion: f64,
     modo: i64,
     relleno: Color,
+    espacio: Espacio,
     contorno: Color,
-    grosor: Vec<u8>,
-    estados: Vec<(Vec<u8>, Recurso)>,
+    espacio_contorno: Espacio,
+    grosor: f64,
+    efecto: Efecto,
+    /// Se dibuja a través de una máscara: su texto no se toca.
+    mascara: bool,
     /// Relleno con un patrón: depende de dónde se dibuja, así que su texto no se toca.
     patron: bool,
 }
@@ -182,12 +223,18 @@ struct Estado {
 pub struct Interpretado {
     pub glifos: Vec<Glifo>,
     pub fuentes: Vec<Fuente>,
+    pub trazos: Vec<Trazo>,
+    /// Lados verticales de los recuadros y rayas que se ven: `(x, abajo, arriba)`.
+    pub bordes: Vec<(f64, f64, f64)>,
     flujos: Vec<Flujo>,
 }
 
 /// Lo que se deja interpretar por página, para que un PDF hecho a propósito no se coma la memoria.
 const MAX_ORDENES: usize = 3_000_000;
 const MAX_ANIDADOS: usize = 12;
+const MAX_BORDES: usize = 20_000;
+/// Alto mínimo de un lado para que cuente como pared, en puntos: descarta los trocitos de un dibujo.
+const ALTO_DE_BORDE: f64 = 5.0;
 
 struct Lector<'a> {
     doc: &'a Document,
@@ -201,7 +248,7 @@ pub fn interpretar(doc: &Document, pagina: ObjectId) -> Option<Interpretado> {
     let contenido = doc.get_page_content_with_limit(pagina, crate::codigos::MAX_FLUJO).ok()?;
     let mut l = Lector {
         doc,
-        sal: Interpretado { glifos: Vec::new(), fuentes: Vec::new(), flujos: Vec::new() },
+        sal: Interpretado { glifos: Vec::new(), fuentes: Vec::new(), trazos: Vec::new(), bordes: Vec::new(), flujos: Vec::new() },
         fuentes: HashMap::new(),
         estilo: None,
         ordenes: 0,
@@ -217,10 +264,13 @@ pub fn interpretar(doc: &Document, pagina: ObjectId) -> Option<Interpretado> {
         interlinea: 0.0,
         elevacion: 0.0,
         modo: 0,
-        relleno: Default::default(),
-        contorno: Default::default(),
-        grosor: Vec::new(),
-        estados: Vec::new(),
+        relleno: Color::Simple(Color::NEGRO.to_vec()),
+        espacio: Espacio::Conocido(1),
+        contorno: Color::Simple(Color::NEGRO.to_vec()),
+        espacio_contorno: Espacio::Conocido(1),
+        grosor: 1.0,
+        efecto: Efecto { alfa: 1.0, alfa_contorno: 1.0, mezcla: String::new() },
+        mascara: false,
         patron: false,
     };
     l.flujo(&contenido, recursos_de(doc, pagina), None, e, &mut Vec::new())?;
@@ -241,9 +291,52 @@ fn recursos_de(doc: &Document, pagina: ObjectId) -> Dictionary {
 }
 
 impl Lector<'_> {
-    fn recurso(&self, r: &Dictionary, tipo: &'static str, nombre: &[u8]) -> Option<Recurso> {
-        let d = diccionario(self.doc, r.get(tipo.as_bytes()).ok()?)?;
-        Some(Recurso { tipo, nombre: nombre.to_vec(), objeto: d.get(nombre).ok()?.clone() })
+    fn recurso(&self, r: &Dictionary, tipo: &str, nombre: &[u8]) -> Option<Object> {
+        diccionario(self.doc, r.get(tipo.as_bytes()).ok()?)?.get(nombre).ok().cloned()
+    }
+
+    /// El espacio de color con ese nombre, sea de los de siempre o de los recursos de la página.
+    fn espacio(&self, recursos: &Dictionary, nombre: &[u8]) -> Espacio {
+        let otro = Espacio::Otro(nombre.to_vec());
+        match nombre {
+            b"DeviceGray" | b"G" => return Espacio::Conocido(1),
+            b"DeviceRGB" | b"RGB" => return Espacio::Conocido(3),
+            b"DeviceCMYK" | b"CMYK" => return Espacio::Conocido(4),
+            _ => {}
+        }
+        let Some(o) = self.recurso(recursos, "ColorSpace", nombre) else { return otro };
+        match self.doc.dereference(&o).map(|(_, o)| o) {
+            Ok(Object::Name(n)) if n != nombre && n != b"Pattern" => self.espacio(&Dictionary::new(), n),
+            Ok(Object::Array(v)) => match v.first().and_then(|x| x.as_name().ok()) {
+                Some(b"CalGray") => Espacio::Conocido(1),
+                Some(b"CalRGB") => Espacio::Conocido(3),
+                Some(b"ICCBased") => match v.get(1).and_then(|x| diccionario(self.doc, x)).and_then(|d| numero(self.doc, d.get(b"N").ok()?)) {
+                    Some(n @ (1.0 | 3.0 | 4.0)) => Espacio::Conocido(n as usize),
+                    _ => otro,
+                },
+                _ => otro,
+            },
+            _ => otro,
+        }
+    }
+
+    /// Lo que cambia una orden `gs`.
+    fn estado_grafico(&mut self, d: &Dictionary, e: &mut Estado) {
+        if let Some([f, t]) = d.get(b"Font").ok().and_then(|x| x.as_array().ok()).map(Vec::as_slice) {
+            (e.fuente, e.tamano) = (Some(self.fuente(f)), numero(self.doc, t).unwrap_or(0.0));
+        }
+        let dato = |k: &[u8]| d.get(k).ok().and_then(|o| numero(self.doc, o));
+        e.efecto.alfa = dato(b"ca").unwrap_or(e.efecto.alfa);
+        e.efecto.alfa_contorno = dato(b"CA").unwrap_or(e.efecto.alfa_contorno);
+        e.grosor = dato(b"LW").unwrap_or(e.grosor);
+        if let Ok(m) = d.get(b"SMask") {
+            e.mascara = m.as_name().ok() != Some(b"None");
+        }
+        if let Ok(m) = d.get(b"BM") {
+            let primero = m.as_array().ok().and_then(|v| v.first()).unwrap_or(m);
+            let m = primero.as_name().map(|n| String::from_utf8_lossy(n).into_owned()).unwrap_or_default();
+            e.efecto.mezcla = if matches!(m.as_str(), "Normal" | "Compatible") { String::new() } else { m };
+        }
     }
 
     fn fuente(&mut self, objeto: &Object) -> usize {
@@ -274,22 +367,67 @@ impl Lector<'_> {
         let mut perdido = false;
         let mut trazo: Vec<(f64, f64)> = Vec::new();
         let mut recortar = false;
+        // Lados verticales del trazo que se está haciendo, y dónde va el lápiz
+        let (mut lados, mut lapiz): (Vec<(f64, f64, f64)>, _) = (Vec::new(), (0.0, 0.0));
+        // Dónde empieza el trazo y si es un solo rectángulo o una sola línea
+        let (mut desde, mut piezas) = (None, (0, 0));
 
         for (i, o) in ordenes.iter().enumerate() {
             let n: Vec<f64> = o.operands.iter().filter_map(|x| numero(self.doc, x)).collect();
             let nombre_op = o.operands.last().and_then(|x| x.as_name().ok());
+            match o.operator.as_str() {
+                "re" => piezas.0 += 1,
+                "m" | "l" | "c" | "v" | "y" | "h" => piezas.1 += 1,
+                _ => {}
+            }
+            if matches!(o.operator.as_str(), "re" | "m") && desde.is_none() {
+                desde = Some(i);
+            }
             match (o.operator.as_str(), n.as_slice()) {
                 ("q", _) if pila.len() < 1000 => pila.push(e.clone()),
                 ("Q", _) => e = pila.pop().unwrap_or(e),
                 ("cm", &[a, b, c, d, x, y]) => e.ctm = Matriz([a, b, c, d, x, y]).por(e.ctm),
 
                 // Trazos: solo interesa la zona que ocupan cuando recortan
-                ("m" | "l", &[x, y]) => trazo.push(e.ctm.punto(x, y)),
+                ("m" | "l", &[x, y]) => {
+                    let p = e.ctm.punto(x, y);
+                    if o.operator == "l" {
+                        lados.extend(lado(lapiz, p));
+                    }
+                    lapiz = p;
+                    trazo.push(p);
+                }
                 ("c", &[a, b, c, d, x, y]) => trazo.extend([e.ctm.punto(a, b), e.ctm.punto(c, d), e.ctm.punto(x, y)]),
                 ("v" | "y", &[a, b, x, y]) => trazo.extend([e.ctm.punto(a, b), e.ctm.punto(x, y)]),
-                ("re", &[x, y, w, h]) => trazo.extend(esquinas(&[x, y, x + w, y + h], e.ctm)),
+                ("re", &[x, y, w, h]) => {
+                    let v = esquinas(&[x, y, x + w, y + h], e.ctm);
+                    lados.extend((0..4).filter_map(|i| lado(v[i], v[(i + 1) % 4])));
+                    trazo.extend(v);
+                }
                 ("W" | "W*", _) => recortar = true,
                 ("n" | "f" | "F" | "f*" | "S" | "s" | "B" | "B*" | "b" | "b*", _) => {
+                    let forma = std::mem::take(&mut piezas);
+                    let paredes = std::mem::take(&mut lados);
+                    let relleno = matches!(o.operator.as_str(), "f" | "F" | "f*") && blanco(&e.relleno);
+                    if o.operator != "n" && !relleno && self.sal.bordes.len() < MAX_BORDES {
+                        let r = e.recorte;
+                        self.sal.bordes.extend(paredes.into_iter().filter(|b| r[0] - 1.0 <= b.0 && b.0 <= r[2] + 1.0 && b.1 < r[3] && b.2 > r[1]));
+                    }
+                    if let Some(desde) = desde.take()
+                        && !recortar
+                        && trazo.len() <= 4
+                        && ((forma == (1, 0) && matches!(o.operator.as_str(), "f" | "F" | "f*")) || (forma == (0, 2) && o.operator == "S"))
+                    {
+                        let mut caja = caja_de(&trazo);
+                        let color = if o.operator == "S" {
+                            let medio = e.grosor * e.ctm.determinante().abs().sqrt() / 2.0;
+                            (caja[1], caja[3]) = (caja[1] - medio, caja[3] + medio);
+                            e.contorno.clone()
+                        } else {
+                            e.relleno.clone()
+                        };
+                        self.sal.trazos.push(Trazo { caja, color, flujo: aqui, ordenes: (desde, i) });
+                    }
                     if std::mem::take(&mut recortar) {
                         let c = caja_de(&trazo);
                         e.recorte = [e.recorte[0].max(c[0]), e.recorte[1].max(c[1]), e.recorte[2].min(c[2]), e.recorte[3].min(c[3])];
@@ -298,35 +436,30 @@ impl Lector<'_> {
                 }
 
                 // Aspecto
-                ("g" | "rg" | "k", _) => {
-                    e.relleno = Color { valor: escrita(o), ..Color::default() };
+                ("g" | "rg" | "k", v) => {
+                    (e.espacio, e.relleno) = (Espacio::Conocido(v.len()), Color::Simple(v.to_vec()));
                     e.patron = false;
                 }
-                ("G" | "RG" | "K", _) => e.contorno = Color { valor: escrita(o), ..Color::default() },
+                ("G" | "RG" | "K", v) => (e.espacio_contorno, e.contorno) = (Espacio::Conocido(v.len()), Color::Simple(v.to_vec())),
                 ("cs", _) => {
-                    let r = nombre_op.and_then(|n| self.recurso(&recursos, "ColorSpace", n));
                     e.patron = nombre_op == Some(b"Pattern");
-                    e.relleno = Color { espacio: escrita(o), valor: Vec::new(), recursos: r.into_iter().collect() };
+                    e.espacio = self.espacio(&recursos, nombre_op.unwrap_or_default());
+                    e.relleno = e.espacio.inicial();
                 }
                 ("CS", _) => {
-                    let r = nombre_op.and_then(|n| self.recurso(&recursos, "ColorSpace", n));
-                    e.contorno = Color { espacio: escrita(o), valor: Vec::new(), recursos: r.into_iter().collect() };
+                    e.espacio_contorno = self.espacio(&recursos, nombre_op.unwrap_or_default());
+                    e.contorno = e.espacio_contorno.inicial();
                 }
-                ("sc" | "scn", _) => {
+                ("sc" | "scn", v) => {
                     e.patron |= nombre_op.is_some();
-                    e.relleno.valor = escrita(o);
+                    e.relleno = e.espacio.color(o, v);
                 }
-                ("SC" | "SCN", _) => e.contorno.valor = escrita(o),
-                ("w", _) => e.grosor = escrita(o),
+                ("SC" | "SCN", v) => e.contorno = e.espacio_contorno.color(o, v),
+                ("w", &[v]) => e.grosor = v,
                 ("gs", _) => {
-                    if let Some(r) = nombre_op.and_then(|n| self.recurso(&recursos, "ExtGState", n)) {
-                        if let Some(d) = diccionario(self.doc, &r.objeto)
-                            && let Some([f, t]) = d.get(b"Font").ok().and_then(|x| x.as_array().ok()).map(Vec::as_slice)
-                        {
-                            (e.fuente, e.tamano) = (Some(self.fuente(f)), numero(self.doc, t).unwrap_or(0.0));
-                        }
-                        e.estados.retain(|(_, x)| *x != r);
-                        e.estados.push((escrita(o), r));
+                    let g = nombre_op.and_then(|n| self.recurso(&recursos, "ExtGState", n));
+                    if let Some(d) = g.as_ref().and_then(|g| diccionario(self.doc, g)).cloned() {
+                        self.estado_grafico(&d, &mut e);
                     }
                 }
 
@@ -339,7 +472,7 @@ impl Lector<'_> {
                 ("Tr", &[v]) => e.modo = v as i64,
                 ("Tf", &[t]) => {
                     let f = o.operands.first().and_then(|x| x.as_name().ok()).and_then(|n| self.recurso(&recursos, "Font", n));
-                    (e.fuente, e.tamano) = (f.map(|r| self.fuente(&r.objeto)), t);
+                    (e.fuente, e.tamano) = (f.map(|f| self.fuente(&f)), t);
                 }
 
                 // Posición del texto
@@ -376,9 +509,9 @@ impl Lector<'_> {
                 }
 
                 ("Do", _) => {
-                    let Some(r) = nombre_op.and_then(|n| self.recurso(&recursos, "XObject", n)) else { continue };
-                    let Ok(id) = r.objeto.as_reference() else { continue };
-                    if r.nombre.starts_with(crate::limpiar::FIRMA.as_bytes()) || camino.len() >= MAX_ANIDADOS || camino.contains(&id) {
+                    let Some(nombre) = nombre_op else { continue };
+                    let Some(id) = self.recurso(&recursos, "XObject", nombre).and_then(|o| o.as_reference().ok()) else { continue };
+                    if nombre.starts_with(crate::limpiar::FIRMA.as_bytes()) || camino.len() >= MAX_ANIDADOS || camino.contains(&id) {
                         continue;
                     }
                     let Ok(s) = self.doc.get_object(id).and_then(Object::as_stream) else { continue };
@@ -400,7 +533,7 @@ impl Lector<'_> {
                     camino.pop();
                     // Si un dibujo no se entiende se deja como está, salvo que se haya llegado al límite
                     match hecho {
-                        Some(flujo) => usos.push(Uso { orden: i, flujo, nombre: r.nombre }),
+                        Some(flujo) => usos.push(Uso { orden: i, flujo, nombre: nombre.to_vec() }),
                         None if self.ordenes > MAX_ORDENES => return None,
                         None => {}
                     }
@@ -442,7 +575,7 @@ impl Lector<'_> {
                             ancho: c.ancho,
                             avance: lineal.0[0].hypot(lineal.0[1]) * tx.signum(),
                             estilo: estilo.clone(),
-                            apto: legible && !*perdido && !e.patron && matches!(e.modo, 0..=2) && e.tamano != 0.0,
+                            apto: legible && !*perdido && !e.patron && !e.mascara && matches!(e.modo, 0..=2) && e.tamano != 0.0,
                         };
                         let g = Glifo { apto: g.apto && dentro(&e.recorte, g.centro()), ..g };
                         trozos.push(Trozo::Letra(self.sal.glifos.len()));
@@ -463,22 +596,10 @@ impl Lector<'_> {
     }
 
     fn estilo(&mut self, fuente: usize, e: &Estado) -> Rc<Estilo> {
-        let mut recursos = e.relleno.recursos.clone();
-        let mut contorno = Vec::new();
-        if matches!(e.modo, 1 | 2) {
-            contorno = [e.contorno.ordenes(), e.grosor.clone()].concat();
-            recursos.extend(e.contorno.recursos.iter().cloned());
-        }
-        recursos.extend(e.estados.iter().map(|(_, r)| r.clone()));
-        let nuevo = Estilo {
-            fuente,
-            tamano: e.tamano,
-            modo: e.modo,
-            relleno: e.relleno.ordenes(),
-            contorno,
-            estados: e.estados.iter().flat_map(|(o, _)| o.clone()).collect(),
-            recursos,
-        };
+        // El grosor va en la escala de la página, no en la de la letra
+        let escala = e.ctm.determinante().abs().sqrt();
+        let contorno = matches!(e.modo, 1 | 2).then(|| (e.contorno.clone(), e.grosor * escala));
+        let nuevo = Estilo { fuente, tamano: e.tamano, modo: e.modo, relleno: e.relleno.clone(), contorno, efecto: e.efecto.clone() };
         // Casi siempre es el mismo que el de la orden anterior
         match &self.estilo {
             Some(v) if **v == nuevo => v.clone(),
@@ -488,10 +609,10 @@ impl Lector<'_> {
 }
 
 impl Interpretado {
-    /// Escribe la página sin las letras `quitar`. Los dibujos reutilizables que las contienen se copian, para no
+    /// Escribe la página sin las letras `quitar` ni los trazos `sin_trazos`. Los dibujos reutilizables que las contienen se copian, para no
     /// cambiar los demás sitios donde se usan.
-    pub fn reescribir(&self, doc: &mut Document, pagina: ObjectId, quitar: &HashSet<usize>) -> lopdf::Result<()> {
-        let Some((contenido, recursos)) = self.flujo_sin(doc, 0, quitar)? else { return Ok(()) };
+    pub fn reescribir(&self, doc: &mut Document, pagina: ObjectId, quitar: &HashSet<usize>, sin_trazos: &HashSet<usize>) -> lopdf::Result<()> {
+        let Some((contenido, recursos)) = self.flujo_sin(doc, 0, quitar, sin_trazos)? else { return Ok(()) };
         let mut s = Stream::new(Dictionary::new(), contenido);
         let _ = s.compress();
         let s = doc.add_object(s);
@@ -502,12 +623,12 @@ impl Interpretado {
     }
 
     /// El flujo sin esas letras y sus recursos, o `None` si no contiene ninguna.
-    fn flujo_sin(&self, doc: &mut Document, i: usize, quitar: &HashSet<usize>) -> lopdf::Result<Option<(Vec<u8>, Dictionary)>> {
+    fn flujo_sin(&self, doc: &mut Document, i: usize, quitar: &HashSet<usize>, sin_trazos: &HashSet<usize>) -> lopdf::Result<Option<(Vec<u8>, Dictionary)>> {
         let f = &self.flujos[i];
         let mut recursos = f.recursos.clone();
         let mut nuevos: HashMap<usize, Vec<u8>> = HashMap::new();
         for u in &f.usos {
-            let Some((contenido, propios)) = self.flujo_sin(doc, u.flujo, quitar)? else { continue };
+            let Some((contenido, propios)) = self.flujo_sin(doc, u.flujo, quitar, sin_trazos)? else { continue };
             let mut dict = self.flujos[u.flujo].dict.clone().unwrap_or_default();
             for k in [&b"Filter"[..], b"DecodeParms", b"Length"] {
                 dict.remove(k);
@@ -523,11 +644,15 @@ impl Interpretado {
             nuevos.insert(u.orden, nombre);
         }
         let cambia = |t: &Trozo| matches!(t, Trozo::Letra(g) if quitar.contains(g));
-        if nuevos.is_empty() && !f.textos.values().flatten().any(cambia) {
+        let fuera: Vec<(usize, usize)> = sin_trazos.iter().map(|&t| &self.trazos[t]).filter(|t| t.flujo == i).map(|t| t.ordenes).collect();
+        if nuevos.is_empty() && fuera.is_empty() && !f.textos.values().flatten().any(cambia) {
             return Ok(None);
         }
         let mut sal = Vec::with_capacity(f.ordenes.len());
         for (k, o) in f.ordenes.iter().enumerate() {
+            if fuera.iter().any(|&(a, b)| (a..=b).contains(&k)) {
+                continue;
+            }
             if let Some(n) = nuevos.get(&k) {
                 sal.push(Operation::new("Do", vec![Object::Name(n.clone())]));
                 continue;

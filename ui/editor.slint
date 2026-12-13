@@ -1,0 +1,634 @@
+// El editor de campos: mover, cambiar de tamaño y borrar los campos de un PDF editable, y cambiar su texto y su aspecto.
+//
+// Las medidas de la página van en puntos (float) desde la esquina de arriba a la izquierda, y `escala` dice cuántos
+// píxeles ocupa cada uno. Rust aplica cada cambio y vuelve a dibujar la página: lo que se ve es el resultado real.
+
+import { Button, LineEdit, ListView, Palette, ScrollView } from "std-widgets.slint";
+import { BotonIcono, Estilo, Iconos } from "estilo.slint";
+
+export struct Zona { x: float, y: float, ancho: float, alto: float }
+export struct CampoVista { zona: Zona, texto: string, elegido: bool }
+/// Una línea de la lista de tipografías. Las que no tienen clave son los títulos.
+export struct LetraVista { clave: string, nombre: string }
+/// El aspecto de los campos elegidos, para la barra. Vacío o -1: no hay ninguno o no coinciden.
+export struct AspectoVista { letra: string, cuerpo: string, separacion: string, alineacion: int }
+export enum Aviso { ninguno, clave, sin_guardar }
+
+/// Un tirador para cambiar el tamaño. `h` y `v`: qué lados mueve (-1, izquierda o arriba; 1, derecha o abajo).
+component Tirador {
+    in property <int> h;
+    in property <int> v;
+    callback empezar();
+    callback mover(length, length);
+    callback soltar();
+    // La zona que se puede coger es mayor que el cuadro que se ve
+    width: 16px;
+    height: 16px;
+    Rectangle {
+        width: 9px;
+        height: 9px;
+        border_radius: 2px;
+        background: Estilo.en_acento;
+        border_width: 1.5px;
+        border_color: Estilo.acento;
+    }
+    toque := TouchArea {
+        mouse_cursor: h == 0 ? ns_resize : v == 0 ? ew_resize : h == v ? nwse_resize : nesw_resize;
+        pointer_event(e) => {
+            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) { root.empezar(); }
+            if (e.button == PointerEventButton.left && (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel)) { root.soltar(); }
+        }
+        moved => { root.mover(self.mouse_x - self.pressed_x, self.mouse_y - self.pressed_y); }
+    }
+}
+
+/// Un número que se escribe o se cambia con las flechas.
+component Cifra {
+    in property <string> valor;
+    in property <image> icono;
+    in property <string> etiqueta;
+    in property <string> ayuda;
+    in property <bool> enabled;
+    callback poner(string);
+    callback paso(int);
+    /// El foco vuelve a la página.
+    callback salir();
+    width: 122px;
+    // Lo que se ha escrito y aún no se ha aplicado
+    property <bool> escrito;
+    public function aplicar() {
+        if (root.escrito) { root.escrito = false; root.poner(texto.text); }
+        texto.text = root.valor;
+    }
+    changed valor => { texto.text = root.valor; }
+    HorizontalLayout {
+        Rectangle {
+            width: 22px;
+            Image { width: 16px; source: root.icono; colorize: Estilo.texto_secundario; opacity: root.enabled ? 1 : 0.5; }
+            TouchArea { }
+            Tooltip { text: @markdown("\{root.ayuda}"); }
+        }
+        texto := LineEdit {
+            width: 76px;
+            enabled: root.enabled;
+            text: root.valor;
+            accessible_label: root.etiqueta;
+            edited => { root.escrito = true; }
+            accepted => { root.aplicar(); root.salir(); }
+            changed has_focus => { if (!self.has_focus) { root.aplicar(); } }
+            key_pressed(e) => {
+                if (e.text == Key.UpArrow) { root.aplicar(); root.paso(1); return accept; }
+                if (e.text == Key.DownArrow) { root.aplicar(); root.paso(-1); return accept; }
+                if (e.text == Key.Escape) { root.escrito = false; root.salir(); return accept; }
+                return reject;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            BotonIcono { width: 22px; height: 16px; lado: 12px; icono: Iconos.subir; etiqueta: root.etiqueta + ": más"; ayuda: root.ayuda; enabled: root.enabled; clicked => { root.aplicar(); root.paso(1); } }
+            BotonIcono { width: 22px; height: 16px; lado: 12px; icono: Iconos.desplegar; etiqueta: root.etiqueta + ": menos"; ayuda: root.ayuda; enabled: root.enabled; clicked => { root.aplicar(); root.paso(-1); } }
+        }
+    }
+}
+
+component Separacion { Rectangle { width: 1px; background: Estilo.separador; } width: 9px; }
+
+component Dialogo {
+    in property <string> titulo;
+    in property <string> texto;
+    width: 100%;
+    height: 100%;
+    Rectangle { background: #00000066; }
+    // Nada de lo que hay debajo recibe el ratón
+    TouchArea { scroll_event(e) => { accept } }
+    Rectangle {
+        width: min(440px * Estilo.escala_texto, root.width - 32px);
+        height: contenido.preferred_height;
+        background: Estilo.fondo;
+        border_radius: Estilo.radio_capa;
+        border_width: 1px;
+        border_color: Estilo.borde_capa;
+        drop_shadow_blur: 24px;
+        drop_shadow_color: #00000040;
+        contenido := VerticalLayout {
+            padding: 24px;
+            spacing: 12px;
+            Text { text: root.titulo; font_size: Estilo.letra_subtitulo; font_weight: Estilo.peso_titulo; color: Estilo.texto; wrap: word_wrap; }
+            Text { text: root.texto; font_size: Estilo.letra_cuerpo; color: Estilo.texto; wrap: word_wrap; }
+            @children
+        }
+    }
+}
+
+export component VentanaEditor inherits Window {
+    title: (root.modificado ? "● " : "") + (root.nombre != "" ? root.nombre + " – " : "") + "Ajustar campos – PDF Editable";
+    background: Estilo.fondo;
+    default_font_size: Estilo.letra_cuerpo;
+    preferred_width: 1000px;
+    preferred_height: 760px;
+    min_width: 720px;
+    min_height: 420px;
+
+    in property <string> nombre;
+    in property <string> mensaje;
+    in property <bool> mensaje_de_error;
+    in property <bool> abierto;
+    in property <bool> modificado;
+    in property <bool> se_puede_deshacer;
+    in property <bool> se_puede_rehacer;
+    in property <[CampoVista]> campos;
+    in property <image> dibujo;
+    in property <float> ancho_pagina;
+    in property <float> alto_pagina;
+    in property <float> escala: 1;
+    in property <int> pagina;
+    in property <int> paginas;
+    in_out property <Aviso> aviso;
+    in_out property <bool> clave_mala;
+    /// El último campo elegido, que es el que lleva los tiradores, o -1.
+    out property <int> elegido: -1;
+    in property <int> cuantos;
+    in property <AspectoVista> aspecto;
+    /// El texto del campo, si solo hay uno elegido.
+    in_out property <string> texto;
+    in property <[LetraVista]> letras;
+    out property <length> ancho_util: vista.width - 48px;
+    // Dónde cae la esquina de la página en la ventana: para las pruebas
+    out property <length> hoja_x: hoja.absolute_position.x;
+    out property <length> hoja_y: hoja.absolute_position.y;
+
+    callback abrir();
+    callback guardar();
+    callback deshacer();
+    callback rehacer();
+    callback ir_a(int);
+    /// 1, acercar; -1, alejar; 0, al ancho de la ventana
+    callback zoom(int);
+    /// Elige un campo, o ninguno con -1. Con `sumar`, lo añade a los elegidos o lo quita.
+    callback marcar(int, bool);
+    /// Elige todos los que toca una zona de la página.
+    callback rodear(Zona, bool);
+    callback elegir_todos();
+    /// Suma a la zona de los campos elegidos.
+    callback cambiar(Zona);
+    callback borrar();
+    callback escribir(string);
+    callback buscar_letra(string);
+    callback poner_letra(string);
+    callback poner_cuerpo(string);
+    callback poner_separacion(string);
+    callback paso_cuerpo(int);
+    callback paso_separacion(int);
+    callback alinear(int);
+    callback dar_clave(string);
+    /// Contestación a «¿Guardar los cambios?»: guardar o no
+    callback seguir(bool);
+
+    // Zona del campo elegido mientras se arrastra, y la que tenía al empezar
+    private property <Zona> zona;
+    private property <Zona> antes;
+    out property <bool> arrastrando;
+    // Lo que se ha movido el ratón desde el principio, sin los límites: así el campo no se separa del puntero
+    private property <float> dx;
+    private property <float> dy;
+
+    function elegir(i: int) {
+        root.marcar(i, false);
+        atajos.focus();
+    }
+    /// Pone los tiradores en un campo. Lo llama Rust cuando cambian los elegidos o su zona.
+    public function situar(i: int) {
+        root.elegido = i;
+        root.arrastrando = false;
+        if (i >= 0) { root.zona = root.campos[i].zona; }
+    }
+    /// Aplica el número que se está escribiendo, antes de elegir otro campo o guardar.
+    public function confirmar() { caja_cuerpo.aplicar(); caja_separacion.aplicar(); }
+    public function ir_al_texto() {
+        if (root.cuantos == 1) { caja_texto.focus(); caja_texto.select_all(); }
+    }
+    function empezar() { root.antes = root.zona; root.dx = 0; root.dy = 0; root.arrastrando = true; }
+    function limitar(v: float, minimo: float, maximo: float) -> float { return max(minimo, min(maximo, v)); }
+    /// Lleva el campo `dx`, `dy` puntos más allá de donde empezó, sin salirse de la página.
+    function mover() {
+        root.zona.x = root.limitar(root.antes.x + root.dx, 0, root.ancho_pagina - root.zona.ancho);
+        root.zona.y = root.limitar(root.antes.y + root.dy, 0, root.alto_pagina - root.zona.alto);
+    }
+    function estirar(h: int, v: int) {
+        if (h < 0) {
+            root.zona.x = root.limitar(root.antes.x + root.dx, 0, root.antes.x + root.antes.ancho - 4);
+            root.zona.ancho = root.antes.x + root.antes.ancho - root.zona.x;
+        } else if (h > 0) {
+            root.zona.ancho = root.limitar(root.antes.ancho + root.dx, 4, root.ancho_pagina - root.antes.x);
+        }
+        if (v < 0) {
+            root.zona.y = root.limitar(root.antes.y + root.dy, 0, root.antes.y + root.antes.alto - 4);
+            root.zona.alto = root.antes.y + root.antes.alto - root.zona.y;
+        } else if (v > 0) {
+            root.zona.alto = root.limitar(root.antes.alto + root.dy, 4, root.alto_pagina - root.antes.y);
+        }
+    }
+    function soltar() {
+        // Antes de avisar: mientras se arrastra, Rust no vuelve a dibujar
+        let cambia = root.arrastrando && root.zona != root.antes;
+        root.arrastrando = false;
+        if (cambia) {
+            root.cambiar({ x: root.zona.x - root.antes.x, y: root.zona.y - root.antes.y, ancho: root.zona.ancho - root.antes.ancho, alto: root.zona.alto - root.antes.alto });
+        }
+    }
+    /// Con el teclado: mueve o, con Mayús, cambia el tamaño.
+    function empujar(x: float, y: float, tamano: bool) {
+        root.empezar();
+        root.dx = x;
+        root.dy = y;
+        if (tamano) { root.estirar(x != 0 ? 1 : 0, y != 0 ? 1 : 0); } else { root.mover(); }
+        root.soltar();
+    }
+
+    changed aviso => { if (root.aviso == Aviso.ninguno) { atajos.focus(); } }
+    init => { atajos.focus(); }
+
+    atajos := FocusScope {
+        key_pressed(e) => {
+            if (root.aviso != Aviso.ninguno) { return reject; }
+            if (e.modifiers.control) {
+                if (e.text == "o") { root.abrir(); return accept; }
+                if (e.text == "s" && root.modificado) { root.guardar(); return accept; }
+                if (e.text == "z" && root.se_puede_deshacer) { root.deshacer(); return accept; }
+                if (e.text == "y" && root.se_puede_rehacer) { root.rehacer(); return accept; }
+                if (e.text == "+") { root.zoom(1); return accept; }
+                if (e.text == "-") { root.zoom(-1); return accept; }
+                if (e.text == "0") { root.zoom(0); return accept; }
+                if (e.text == "a" && root.abierto) { root.elegir_todos(); return accept; }
+            }
+            // Las demás son del cuadro donde se esté escribiendo
+            if (!root.abierto || !self.has_focus) { return reject; }
+            if (e.text == Key.Return || e.text == Key.F2) { root.ir_al_texto(); return accept; }
+            if (e.text == Key.PageDown && root.pagina + 1 < root.paginas) { root.ir_a(root.pagina + 1); return accept; }
+            if (e.text == Key.PageUp && root.pagina > 0) { root.ir_a(root.pagina - 1); return accept; }
+            if (e.text == Key.Tab && root.campos.length > 0) { root.elegir(mod(root.elegido + 1, root.campos.length)); return accept; }
+            if (e.text == Key.Backtab && root.campos.length > 0) {
+                root.elegir(mod(max(root.elegido, 0) + root.campos.length - 1, root.campos.length));
+                return accept;
+            }
+            if (root.elegido < 0) { return reject; }
+            if (e.text == Key.Escape) { root.elegir(-1); return accept; }
+            if (e.text == Key.Delete || e.text == Key.Backspace) { root.borrar(); return accept; }
+            if (e.text == Key.LeftArrow) { root.empujar(e.modifiers.control ? -0.2 : -1, 0, e.modifiers.shift); return accept; }
+            if (e.text == Key.RightArrow) { root.empujar(e.modifiers.control ? 0.2 : 1, 0, e.modifiers.shift); return accept; }
+            if (e.text == Key.UpArrow) { root.empujar(0, e.modifiers.control ? -0.2 : -1, e.modifiers.shift); return accept; }
+            if (e.text == Key.DownArrow) { root.empujar(0, e.modifiers.control ? 0.2 : 1, e.modifiers.shift); return accept; }
+            return reject;
+        }
+
+        VerticalLayout {
+            // --- Barra de herramientas ---
+            HorizontalLayout {
+                padding: 8px;
+                padding_left: 12px;
+                padding_right: 12px;
+                spacing: 4px;
+                BotonIcono { icono: Iconos.abrir; etiqueta: "Abrir"; ayuda: "Abrir un PDF editable (Ctrl+O)"; clicked => { root.abrir(); } }
+                BotonIcono { icono: Iconos.guardar; etiqueta: "Guardar"; ayuda: "Guardar los cambios (Ctrl+S)"; enabled: root.modificado; clicked => { root.guardar(); } }
+                Separacion { }
+                BotonIcono { icono: Iconos.deshacer; etiqueta: "Deshacer"; ayuda: "Deshacer (Ctrl+Z)"; enabled: root.se_puede_deshacer; clicked => { root.deshacer(); } }
+                BotonIcono { icono: Iconos.rehacer; etiqueta: "Rehacer"; ayuda: "Rehacer (Ctrl+Y)"; enabled: root.se_puede_rehacer; clicked => { root.rehacer(); } }
+                Separacion { }
+                BotonIcono { icono: Iconos.borrar; etiqueta: "Borrar"; ayuda: "Borrar los campos elegidos y su texto (Supr)"; enabled: root.elegido >= 0; clicked => { root.borrar(); } }
+                Rectangle { horizontal_stretch: 1; }
+                BotonIcono { icono: Iconos.anterior; etiqueta: "Página anterior"; ayuda: "Página anterior (RePág)"; enabled: root.pagina > 0; clicked => { root.ir_a(root.pagina - 1); } }
+                Text { vertical_alignment: center; color: Estilo.texto; text: root.abierto ? "Página " + (root.pagina + 1) + " de " + root.paginas : ""; }
+                BotonIcono { icono: Iconos.siguiente; etiqueta: "Página siguiente"; ayuda: "Página siguiente (AvPág)"; enabled: root.pagina + 1 < root.paginas; clicked => { root.ir_a(root.pagina + 1); } }
+                Separacion { }
+                BotonIcono { icono: Iconos.alejar; etiqueta: "Alejar"; ayuda: "Alejar (Ctrl+-)"; enabled: root.abierto; clicked => { root.zoom(-1); } }
+                Text { vertical_alignment: center; horizontal_alignment: center; min_width: 44px; color: Estilo.texto; text: root.abierto ? round(root.escala * 75) + " %" : ""; }
+                BotonIcono { icono: Iconos.acercar; etiqueta: "Acercar"; ayuda: "Acercar (Ctrl++)"; enabled: root.abierto; clicked => { root.zoom(1); } }
+            }
+
+            // --- Texto y aspecto de los campos elegidos ---
+            if root.abierto : Rectangle { height: 1px; background: Estilo.separador; }
+            barra := HorizontalLayout {
+                visible: root.abierto;
+                height: root.abierto ? self.preferred_height : 0px;
+                padding: root.abierto ? 8px : 0px;
+                padding_left: 12px;
+                padding_right: 12px;
+                spacing: 4px;
+                caja_texto := LineEdit {
+                    min_width: 160px;
+                    horizontal_stretch: 1;
+                    enabled: root.cuantos == 1;
+                    text <=> root.texto;
+                    accessible_label: "Texto del campo";
+                    placeholder_text: root.cuantos == 0 ? "Elige un campo" : root.cuantos == 1 ? "Sin texto" : root.cuantos + " campos elegidos";
+                    edited(t) => { root.escribir(t); }
+                    accepted => { atajos.focus(); }
+                    key_pressed(e) => {
+                        if (e.text == Key.Escape) { atajos.focus(); return accept; }
+                        if (e.modifiers.control && e.text == "z") { root.deshacer(); return accept; }
+                        if (e.modifiers.control && e.text == "y") { root.rehacer(); return accept; }
+                        return reject;
+                    }
+                }
+                Separacion { }
+                boton_letra := Rectangle {
+                    width: 190px;
+                    border_radius: Estilo.radio_control;
+                    border_width: foco_letra.has_focus ? 2px : 1px;
+                    border_color: foco_letra.has_focus ? Estilo.texto : Estilo.borde_control;
+                    background: toque_letra.has_hover && toque_letra.enabled ? Estilo.capa_hover : Estilo.capa;
+                    opacity: root.cuantos > 0 ? 1 : 0.5;
+                    accessible_role: combobox;
+                    accessible_label: "Tipografía";
+                    accessible_value: root.aspecto.letra;
+                    accessible_enabled: root.cuantos > 0;
+                    accessible_action_default => { self.abrir(); }
+                    function abrir() {
+                        if (root.cuantos > 0) { root.buscar_letra(""); lista_letras.show(); }
+                    }
+                    HorizontalLayout {
+                        padding_left: 10px;
+                        padding_right: 6px;
+                        spacing: 4px;
+                        Text { horizontal_stretch: 1; vertical_alignment: center; overflow: elide; color: Estilo.texto; text: root.cuantos == 0 ? "Tipografía" : root.aspecto.letra != "" ? root.aspecto.letra : "Varias"; }
+                        Image { width: 14px; source: Iconos.desplegar; colorize: Estilo.texto_secundario; }
+                    }
+                    toque_letra := TouchArea { enabled: root.cuantos > 0; clicked => { boton_letra.abrir(); } }
+                    Tooltip { text: @markdown("Tipografía"); }
+                    foco_letra := FocusScope {
+                        focus_on_click: false;
+                        enabled: root.cuantos > 0;
+                        key_pressed(e) => {
+                            if (e.text == " " || e.text == "\n" || e.text == Key.DownArrow) { boton_letra.abrir(); return accept; }
+                            return reject;
+                        }
+                    }
+                    lista_letras := PopupWindow {
+                        x: 0px;
+                        y: boton_letra.height + 2px;
+                        width: 300px;
+                        height: 380px;
+                        close_policy: close_on_click_outside;
+                        Rectangle {
+                            background: Estilo.fondo;
+                            border_radius: Estilo.radio_capa;
+                            border_width: 1px;
+                            border_color: Estilo.borde_control;
+                            VerticalLayout {
+                                padding: 8px;
+                                spacing: 8px;
+                                buscador := LineEdit {
+                                    placeholder_text: "Buscar tipografía";
+                                    accessible_label: "Buscar tipografía";
+                                    init => { self.focus(); }
+                                    edited(t) => { root.buscar_letra(t); }
+                                    // Intro pone la primera que se ve; la fila 0 es un título
+                                    accepted => { if (root.letras.length > 1) { root.poner_letra(root.letras[1].clave); lista_letras.close(); atajos.focus(); } }
+                                    key_pressed(e) => {
+                                        if (e.text == Key.Escape) { lista_letras.close(); atajos.focus(); return accept; }
+                                        return reject;
+                                    }
+                                }
+                                ListView {
+                                    vertical_stretch: 1;
+                                    for l in root.letras : Rectangle {
+                                        height: 30px * Estilo.escala_texto;
+                                        border_radius: Estilo.radio_control;
+                                        background: toque_fila.has_hover ? Estilo.marcado : transparent;
+                                        accessible_role: list_item;
+                                        accessible_label: l.nombre;
+                                        accessible_action_default => { if (l.clave != "") { root.poner_letra(l.clave); lista_letras.close(); } }
+                                        Text {
+                                            x: l.clave == "" ? 4px : 12px;
+                                            width: parent.width - self.x - 4px;
+                                            height: 100%;
+                                            vertical_alignment: center;
+                                            overflow: elide;
+                                            text: l.nombre;
+                                            color: l.clave == "" ? Estilo.texto_secundario : Estilo.texto;
+                                            font_size: l.clave == "" ? Estilo.letra_secundaria : Estilo.letra_cuerpo;
+                                        }
+                                        toque_fila := TouchArea {
+                                            enabled: l.clave != "";
+                                            clicked => { root.poner_letra(l.clave); lista_letras.close(); atajos.focus(); }
+                                        }
+                                    }
+                                }
+                                if root.letras.length == 0 : Text { text: "No hay ninguna con ese nombre"; color: Estilo.texto_secundario; horizontal_alignment: center; }
+                            }
+                        }
+                    }
+                }
+                caja_cuerpo := Cifra { valor: root.aspecto.cuerpo; icono: Iconos.cuerpo; etiqueta: "Tamaño"; ayuda: "Tamaño de la letra, en puntos"; enabled: root.cuantos > 0; poner(t) => { root.poner_cuerpo(t); } paso(p) => { root.paso_cuerpo(p); } salir => { atajos.focus(); } }
+                caja_separacion := Cifra { valor: root.aspecto.separacion; icono: Iconos.separacion; etiqueta: "Espacio entre letras"; ayuda: "Espacio entre letras, en puntos"; enabled: root.cuantos > 0; poner(t) => { root.poner_separacion(t); } paso(p) => { root.paso_separacion(p); } salir => { atajos.focus(); } }
+                Separacion { }
+                for a[i] in [
+                    { icono: Iconos.a_la_izquierda, nombre: "Alinear a la izquierda" },
+                    { icono: Iconos.al_centro, nombre: "Centrar" },
+                    { icono: Iconos.a_la_derecha, nombre: "Alinear a la derecha" },
+                    { icono: Iconos.justificar, nombre: "Justificar al ancho del campo" },
+                ] : BotonIcono { icono: a.icono; etiqueta: a.nombre; enabled: root.cuantos > 0; marcado: root.aspecto.alineacion == i; clicked => { root.alinear(i); } }
+            }
+
+            // --- La página ---
+            vista := ScrollView {
+                vertical_stretch: 1;
+                content_width: max(self.visible_width, hoja.width + 48px);
+                content_height: max(self.visible_height, hoja.height + 48px);
+
+                // Pinchar fuera de los campos quita la selección
+                TouchArea { clicked => { root.elegir(-1); } }
+
+                hoja := Rectangle {
+                    visible: root.abierto;
+                    x: (parent.content_width - self.width) / 2;
+                    y: 24px;
+                    width: root.ancho_pagina * root.escala * 1px;
+                    height: root.alto_pagina * root.escala * 1px;
+                    background: white;
+                    drop_shadow_blur: 8px;
+                    drop_shadow_color: #00000040;
+
+                    pagina_dibujada := Image { width: 100%; height: 100%; source: root.dibujo; image_fit: fill; }
+                    // Arrastrando por el papel se rodean varios campos
+                    papel := TouchArea {
+                        property <bool> sumar;
+                        property <bool> rodeando: self.pressed && (abs(self.mouse_x - self.pressed_x) > 3px || abs(self.mouse_y - self.pressed_y) > 3px);
+                        property <Zona> cerco: {
+                            x: min(self.mouse_x, self.pressed_x) / 1px / root.escala,
+                            y: min(self.mouse_y, self.pressed_y) / 1px / root.escala,
+                            ancho: abs(self.mouse_x - self.pressed_x) / 1px / root.escala,
+                            alto: abs(self.mouse_y - self.pressed_y) / 1px / root.escala,
+                        };
+                        pointer_event(e) => {
+                            if (e.button != PointerEventButton.left) { return; }
+                            if (e.kind == PointerEventKind.down) { self.sumar = e.modifiers.control; atajos.focus(); }
+                            if (e.kind == PointerEventKind.up) {
+                                if (self.cerco.ancho * root.escala > 3 || self.cerco.alto * root.escala > 3) { root.rodear(self.cerco, self.sumar); }
+                                else if (!self.sumar) { root.elegir(-1); }
+                            }
+                        }
+                    }
+
+                    for c[i] in root.campos : Rectangle {
+                        x: c.zona.x * root.escala * 1px;
+                        y: c.zona.y * root.escala * 1px;
+                        width: c.zona.ancho * root.escala * 1px;
+                        height: c.zona.alto * root.escala * 1px;
+                        accessible_role: button;
+                        accessible_label: "Campo: " + c.texto;
+                        accessible_action_default => { root.elegir(i); }
+                        // Azul fijo: la página es siempre blanca, también en modo oscuro
+                        background: toque.has_hover ? #0067C022 : #0067C00D;
+                        border_width: 1px;
+                        border_color: toque.has_hover ? #0067C0 : #0067C055;
+                        toque := TouchArea {
+                            mouse_cursor: move;
+                            // Se elige y se arrastra en un solo gesto
+                            pointer_event(e) => {
+                                if (e.button != PointerEventButton.left) { return; }
+                                if (e.kind == PointerEventKind.down) {
+                                    atajos.focus();
+                                    if (e.modifiers.control) { root.marcar(i, true); return; }
+                                    // Con varios elegidos, se arrastran todos
+                                    if (c.elegido) { root.situar(i); } else { root.marcar(i, false); }
+                                    root.empezar();
+                                }
+                                if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) {
+                                    if (root.arrastrando && root.zona == root.antes && root.cuantos > 1) { root.marcar(i, false); }
+                                    root.soltar();
+                                }
+                            }
+                            double_clicked => { root.ir_al_texto(); }
+                            moved => {
+                                if (!root.arrastrando) { return; }
+                                root.dx = (self.mouse_x - self.pressed_x) / 1px / root.escala;
+                                root.dy = (self.mouse_y - self.pressed_y) / 1px / root.escala;
+                                root.mover();
+                            }
+                        }
+                    }
+
+                    // Los demás elegidos, que siguen al que se arrastra
+                    for c[i] in root.campos : Rectangle {
+                        visible: c.elegido && i != root.elegido;
+                        x: (c.zona.x + (root.arrastrando ? root.zona.x - root.antes.x : 0)) * root.escala * 1px;
+                        y: (c.zona.y + (root.arrastrando ? root.zona.y - root.antes.y : 0)) * root.escala * 1px;
+                        width: max(1, c.zona.ancho + (root.arrastrando ? root.zona.ancho - root.antes.ancho : 0)) * root.escala * 1px;
+                        height: max(1, c.zona.alto + (root.arrastrando ? root.zona.alto - root.antes.alto : 0)) * root.escala * 1px;
+                        border_width: 2px;
+                        border_color: Estilo.acento;
+                    }
+                    if papel.rodeando : Rectangle {
+                        x: papel.cerco.x * root.escala * 1px;
+                        y: papel.cerco.y * root.escala * 1px;
+                        width: papel.cerco.ancho * root.escala * 1px;
+                        height: papel.cerco.alto * root.escala * 1px;
+                        background: #0067C01A;
+                        border_width: 1px;
+                        border_color: #0067C0;
+                    }
+
+                    if root.elegido >= 0 : Rectangle {
+                        x: root.zona.x * root.escala * 1px;
+                        y: root.zona.y * root.escala * 1px;
+                        width: root.zona.ancho * root.escala * 1px;
+                        height: root.zona.alto * root.escala * 1px;
+
+                        // Mientras se arrastra, una copia de lo que había en su sitio
+                        if root.arrastrando && root.zona != root.antes : Rectangle {
+                            background: #FFFFFFCC;
+                            clip: true;
+                            Image {
+                                property <float> k: root.dibujo.width / root.ancho_pagina;
+                                width: root.antes.ancho * root.escala * 1px;
+                                height: root.antes.alto * root.escala * 1px;
+                                x: 0;
+                                source: root.dibujo;
+                                image_fit: fill;
+                                source_clip_x: root.antes.x * self.k;
+                                source_clip_y: root.antes.y * self.k;
+                                source_clip_width: root.antes.ancho * self.k;
+                                source_clip_height: root.antes.alto * self.k;
+                                opacity: 0.75;
+                            }
+                        }
+                        Rectangle { border_width: 2px; border_color: Estilo.acento; }
+
+                        // Primero los lados y encima las esquinas, que mandan si el campo es pequeño
+                        for t in [{h: 0, v: -1}, {h: 0, v: 1}, {h: -1, v: 0}, {h: 1, v: 0}, {h: -1, v: -1}, {h: 1, v: -1}, {h: -1, v: 1}, {h: 1, v: 1}] : Tirador {
+                            // En un campo bajo, los tiradores se separan para que quede sitio por donde moverlo
+                            property <length> fuera: 5px;
+                            h: t.h;
+                            v: t.v;
+                            x: (parent.width + self.fuera * 2 * t.h + parent.width * t.h) / 2 - self.width / 2;
+                            y: (parent.height + self.fuera * 2 * t.v + parent.height * t.v) / 2 - self.height / 2;
+                            empezar => { root.empezar(); atajos.focus(); }
+                            // El tirador se mueve con el campo: lo que falta hasta el puntero se suma a lo que ya se movió
+                            mover(x, y) => {
+                                root.dx = (t.h < 0 ? root.zona.x - root.antes.x : root.zona.x + root.zona.ancho - root.antes.x - root.antes.ancho) + x / 1px / root.escala;
+                                root.dy = (t.v < 0 ? root.zona.y - root.antes.y : root.zona.y + root.zona.alto - root.antes.y - root.antes.alto) + y / 1px / root.escala;
+                                root.estirar(t.h, t.v);
+                            }
+                            soltar => { root.soltar(); }
+                        }
+                    }
+                }
+            }
+
+            // --- Barra de abajo ---
+            Rectangle { height: 1px; background: Estilo.separador; }
+            HorizontalLayout {
+                padding: 8px;
+                padding_left: 16px;
+                padding_right: 16px;
+                Text {
+                    color: root.mensaje_de_error ? Estilo.error : Estilo.texto_secundario;
+                    font_size: Estilo.letra_secundaria;
+                    overflow: elide;
+                    accessible_role: text;
+                    text: root.mensaje != "" ? root.mensaje
+                        : !root.abierto ? "Abre un PDF convertido con «PDF Editable»"
+                        : root.elegido < 0 ? "Pulsa en un campo para cambiarlo. Para elegir varios, Ctrl+clic o rodéalos con el ratón"
+                        : "Intro o doble clic: cambiar el texto · Flechas: mover · Mayús+flechas: tamaño · Ctrl+flechas: ajuste fino · Supr: borrar";
+                }
+            }
+        }
+
+        if !root.abierto && root.aviso == Aviso.ninguno : VerticalLayout {
+            alignment: center;
+            spacing: 16px;
+            Text { horizontal_alignment: center; text: "Ajustar campos"; font_size: Estilo.letra_titulo; font_weight: Estilo.peso_titulo; color: Estilo.texto; }
+            Text { horizontal_alignment: center; text: "Cambia el texto, la letra, el sitio y el tamaño de los campos de un PDF ya convertido."; color: Estilo.texto_secundario; }
+            HorizontalLayout { alignment: center; Button { text: "Abrir PDF editable…"; primary: true; clicked => { root.abrir(); } } }
+        }
+    }
+
+    if root.aviso == Aviso.clave : Dialogo {
+        titulo: "PDF con contraseña";
+        texto: root.clave_mala ? "Contraseña incorrecta. Vuelve a escribirla." : "Escribe la contraseña de este PDF. No se guarda.";
+        clave := LineEdit {
+            input_type: password;
+            placeholder_text: "Contraseña";
+            init => { self.focus(); }
+            accepted(t) => { root.dar_clave(t); }
+        }
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            Button { text: "Cancelar"; clicked => { root.aviso = Aviso.ninguno; } }
+            Button { text: "Abrir"; primary: true; clicked => { root.dar_clave(clave.text); } }
+        }
+    }
+    if root.aviso == Aviso.sin_guardar : Dialogo {
+        titulo: "¿Guardar los cambios?";
+        texto: "Si no los guardas, los campos quedarán como estaban.";
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+            Button { text: "Cancelar"; clicked => { root.aviso = Aviso.ninguno; } }
+            Button { text: "No guardar"; clicked => { root.seguir(false); } }
+            Button { text: "Guardar"; primary: true; clicked => { root.seguir(true); } }
+        }
+    }
+}
