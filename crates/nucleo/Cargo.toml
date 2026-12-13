@@ -1,0 +1,16 @@
+[package]
+name = "nucleo"
+description = "Conversión de PDF a PDF editable (sin interfaz ni red)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+# Leer el texto y dibujar las páginas
+pdfium-render = "0.9.7"
+
+[dev-dependencies]
+# Solo para crear los documentos inventados de tests/corpus (examples/corpus.rs)
+lopdf = { version = "0.48", default-features = false }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }

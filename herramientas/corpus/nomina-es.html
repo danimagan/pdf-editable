@@ -1,0 +1,31 @@
+<!doctype html><html lang="es"><meta charset="utf-8"><title>Nómina inventada</title>
+<style>
+@page{size:A4;margin:0} *{box-sizing:border-box} body{margin:0;font:9pt "Liberation Sans";color:#111}
+.hoja{position:relative;width:210mm;height:296mm;padding:14mm 16mm}
+header{display:flex;justify-content:space-between;align-items:center;border-bottom:1.5pt solid #1f5fa8;padding-bottom:4mm}
+h1{font:700 15pt "Carlito";color:#1f5fa8;margin:0} .cajas{display:flex;gap:6mm;margin:6mm 0}
+.caja{flex:1;border:.6pt solid #99a;padding:3mm;line-height:1.5} .caja b{color:#1f5fa8}
+table{width:100%;border-collapse:collapse} th{background:#e4edf8;text-align:left;padding:1.6mm;font-size:8pt}
+td{padding:1.4mm;border-bottom:.3pt solid #ccd} .n{text-align:right;font-variant-numeric:tabular-nums}
+.total{font:700 12pt "Liberation Sans";background:#1f5fa8;color:#fff;padding:3mm;margin-top:6mm;display:flex;justify-content:space-between}
+.lateral{position:absolute;left:5mm;top:190mm;font-size:6pt;color:#667;transform-origin:0 0;transform:rotate(-90deg);white-space:nowrap}
+footer{position:absolute;bottom:12mm;left:16mm;right:16mm;font-size:7pt;color:#556;border-top:.4pt solid #99a;padding-top:2mm}
+</style><div class="hoja">
+<header><svg width="150" height="44" viewBox="0 0 150 44"><rect width="44" height="44" rx="9" fill="#1f5fa8"/><path d="M10 32 L22 10 L34 32 Z" fill="#ffd54a"/>
+<text x="52" y="20" font-family="DejaVu Sans" font-weight="bold" font-size="13" fill="#1f5fa8">INVENTADA</text><text x="52" y="36" font-family="DejaVu Sans" font-size="9" fill="#555">Grupo de ejemplo</text></svg>
+<h1>Recibo de salarios</h1></header>
+<div class="cajas"><div class="caja"><b>Empresa</b><br>Empresa Inventada, S. A.<br>Calle Falsa, 123 · 00000 Ciudad Ejemplo<br>CIF: A00000000</div>
+<div class="caja"><b>Persona trabajadora</b><br>Persona Inventada Ejemplo<br>DNI: 00000000T<br>Categoría: Técnico/a de pruebas</div></div>
+<p>Período de liquidación: del <b>1 al 31 de enero de 2026</b>. Total de días: <b>30</b>.</p>
+<table><tr><th>Concepto<th class="n">Cuantía<th class="n">Precio<th class="n">Devengos<th class="n">Deducciones</tr>
+<tr><td>Salario base<td class="n">30,00<td class="n">41,15<td class="n">1.234,50<td></tr>
+<tr><td>Plus de convenio<td class="n">30,00<td class="n">5,20<td class="n">156,00<td></tr>
+<tr><td>Antigüedad<td class="n">1,00<td class="n">48,75<td class="n">48,75<td></tr>
+<tr><td>Contingencias comunes (4,70 %)<td><td><td><td class="n">67,64</tr>
+<tr><td>Desempleo (1,55 %)<td><td><td><td class="n">22,31</tr>
+<tr><td>Retención a cuenta del IRPF (11,00 %)<td><td><td><td class="n">158,32</tr>
+<tr><td><b>Totales</b><td><td><td class="n"><b>1.439,25</b><td class="n"><b>248,27</b></tr></table>
+<div class="total"><span>Líquido total a percibir</span><span>1.190,98 €</span></div>
+<p style="text-align:justify">El abono se hará por transferencia a la cuenta ES00 0000 0000 0000 0000 0000. ¿Dudas? Escribe a <a href="mailto:pruebas@example.com">pruebas@example.com</a> o entra en <a href="https://example.com/nominas">example.com/nominas</a>. «Recibí» de la persona trabajadora:</p>
+<div class="lateral">Inscrita en un registro inventado, tomo 0, folio 0, hoja X-00000</div>
+<footer>DOCUMENTO INVENTADO PARA PRUEBAS. Ningún dato corresponde a una persona ni a una empresa reales.</footer></div></html>

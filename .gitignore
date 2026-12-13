@@ -1,0 +1,36 @@
+# Notas y documentos privados: nunca se suben a ningún repositorio
+privado/
+# El plan describe la estructura de documentos privados
+plan_pdf-editable.md
+
+# Ningún PDF, salvo los inventados del corpus público
+*.pdf
+*.PDF
+!/tests/corpus/*.pdf
+
+# Compilación y paquetes
+target/
+/dist/
+*.part
+__pycache__/
+
+# Claves y secretos
+*.key
+*.pem
+*.p12
+*.pfx
+.env
+
+# Bibliotecas, modelos y fuentes descargados por herramientas/recursos.sh
+/recursos/
+
+# Restos de Windows al copiar archivos a WSL
+*:Zone.Identifier
+
+# Pruebas manuales de la fase 0
+/prueba-fase0/
+
+# Solo en este equipo: ajustes de Claude Code y programas de usar y tirar de la fase 0
+.claude/
+/prototipos/
+/herramientas/probar-*.sh

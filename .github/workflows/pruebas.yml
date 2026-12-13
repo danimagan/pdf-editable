@@ -1,0 +1,68 @@
+# En cada push y pull request: control de privacidad de todo el historial, clippy y las pruebas en Windows, el único
+# sistema para el que se hace la app.
+name: Pruebas
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  RUST_VERSION: '1.100.1'
+  CARGO_TERM_COLOR: always
+
+jobs:
+  privacidad:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: python3 -I herramientas/control_privacidad.py probar
+      - run: python3 -I herramientas/control_privacidad.py historial
+
+  pruebas:
+    runs-on: windows-2025
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+            recursos/.descargas
+          key: pruebas-win-x64-${{ env.RUST_VERSION }}-${{ hashFiles('Cargo.lock', 'herramientas/recursos.sh') }}
+          restore-keys: pruebas-win-x64-${{ env.RUST_VERSION }}-
+
+      - name: Rust ${{ env.RUST_VERSION }}
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal -c clippy
+          rustup default "$RUST_VERSION"
+
+      - name: PDFium
+        run: herramientas/recursos.sh win-x64
+
+      - name: Clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+      - name: Pruebas
+        run: cargo test --locked --workspace
+
+      - name: Analizar los documentos inventados desde la terminal
+        run: |
+          # El protegido y el de 31 páginas tienen que dar error; los otros siete, no
+          cargo run --locked -q -p pdf-editable -- --pdfium "recursos/win-x64" --analizar tests/corpus | tee salida.txt || true
+          test "$(grep -cE ' páginas? \(' salida.txt)" = 7
+          grep -q 'protegida.*contraseña' salida.txt
+          grep -q '31-paginas.*límite de páginas' salida.txt

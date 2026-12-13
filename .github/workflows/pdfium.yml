@@ -1,0 +1,46 @@
+# Avisa cuando sale un PDFium nuevo en bblanchon/pdfium-binaries: abre una issue (una sola por versión) para
+# actualizar PDFIUM_VERSION y sus sumas en herramientas/recursos.sh y publicar una versión de la app. Casi todos los
+# ataques con PDF usan fallos ya corregidos, así que llevar el PDFium al día es la mejor defensa.
+name: PDFium al día
+
+on:
+  schedule:
+    - cron: '17 6 * * 1'   # los lunes
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  comprobar:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Comparar con la última versión publicada
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          actual="$(sed -n 's/^PDFIUM_VERSION="chromium%2F\([0-9]*\)".*/\1/p' herramientas/recursos.sh)"
+          ultima="$(gh api repos/bblanchon/pdfium-binaries/releases/latest --jq .tag_name | sed -n 's#^chromium/\([0-9]*\)$#\1#p')"
+          echo "En la app: chromium/$actual · última publicada: chromium/$ultima"
+          if [ -z "$actual" ] || [ -z "$ultima" ]; then
+            echo "::error::No se ha podido leer alguna de las dos versiones"; exit 1
+          fi
+          if [ "$ultima" -le "$actual" ]; then
+            echo "✅ PDFium está al día"; exit 0
+          fi
+          titulo="PDFium chromium/$ultima disponible (la app lleva chromium/$actual)"
+          if gh issue list --state all --search "\"PDFium chromium/$ultima\" in:title" --json number --jq 'length' | grep -qv '^0$'; then
+            echo "Ya hay una issue para chromium/$ultima"; exit 0
+          fi
+          cuerpo="Ha salido [PDFium chromium/$ultima](https://github.com/bblanchon/pdfium-binaries/releases/tag/chromium%2F$ultima) y la app lleva chromium/$actual.
+
+          Para actualizar:
+          1. Descargar los dos .tgz (linux-x64 y win-x64) y comprobar su atestación con \`gh attestation verify <archivo> -R bblanchon/pdfium-binaries\`.
+          2. Cambiar \`PDFIUM_VERSION\` y las sumas SHA-256 en \`herramientas/recursos.sh\`.
+          3. Pasar las pruebas y publicar una versión nueva de la app."
+          gh issue create --title "$titulo" --body "$cuerpo"

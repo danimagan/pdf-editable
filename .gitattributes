@@ -1,0 +1,8 @@
+# Finales de línea fijos, también en los runners de Windows (allí git convierte a CRLF por defecto)
+* text=auto eol=lf
+*.iss text eol=crlf
+*.ps1 text eol=crlf
+# Binarios: sin conversiones (un PDF con los finales de línea cambiados no se abre)
+*.pdf binary
+*.png binary
+*.ico binary

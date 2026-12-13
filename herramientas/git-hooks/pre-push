@@ -1,0 +1,2 @@
+#!/bin/sh
+exec python3 -I herramientas/control_privacidad.py historial

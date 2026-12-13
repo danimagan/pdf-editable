@@ -1,0 +1,18 @@
+[workspace]
+resolver = "3"
+members = ["crates/nucleo", "crates/cli"]
+exclude = ["prototipos"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+repository = "https://github.com/danimagan/pdf-editable"
+
+[profile.release]
+# Ejecutable lo más pequeño y rápido posible
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
+opt-level = 3
