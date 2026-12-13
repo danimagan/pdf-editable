@@ -307,6 +307,25 @@ fn aspecto(p: &Prueba, control: &editor::Control) {
     p.v.invoke_poner_fondo("".into());
     assert_eq!(p.v.get_aspecto().fondo, slint::Color::default());
 
+    // Las opciones del menú «Aa», pulsándolas: llamar a la función no demuestra que el menú la llame
+    let original = p.v.get_texto();
+    for (i, esperado) in ["EMPRESA INVENTADA, S. A.", "empresa inventada, s. a.", "Empresa inventada, s. a.", "Empresa Inventada, S. A."].iter().enumerate() {
+        p.raton((MENUS[0].0, 79.0), (MENUS[0].0, 79.0), true);
+        let opcion = (740.0, 121.0 + 32.0 * i as f32);
+        p.raton(opcion, opcion, true);
+        assert_eq!(p.v.get_texto(), *esperado, "opción {i} del menú");
+    }
+    assert_eq!(p.v.get_texto(), original);
+    // Y un color de cada paleta: el segundo de la primera fila
+    for (x, _) in &MENUS[1..] {
+        p.raton((*x, 79.0), (*x, 79.0), true);
+        // Las dos paletas se abren pegadas al borde derecho de la ventana
+        let muestra = (ANCHO as f32 - 236.0, 150.0);
+        p.raton(muestra, muestra, true);
+    }
+    let a = p.v.get_aspecto();
+    assert_eq!((a.color, a.fondo), (slint::Color::from_rgb_u8(0x40, 0x40, 0x40), slint::Color::from_rgb_u8(0xF2, 0xF2, 0xF2)));
+
     // Los menús se abren con el ratón y caben en la ventana
     for (x, nombre) in MENUS {
         p.raton((x, 79.0), (x, 79.0), true);

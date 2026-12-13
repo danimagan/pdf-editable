@@ -534,9 +534,9 @@ export component VentanaEditor inherits Window {
                                     background: toque_caja.has_hover ? Estilo.marcado : transparent;
                                     accessible_role: button;
                                     accessible_label: f;
-                                    accessible_action_default => { cajas.close(); root.cambiar_caja(i); }
+                                    accessible_action_default => { root.cambiar_caja(i); cajas.close(); atajos.focus(); }
                                     Text { x: 10px; height: 100%; vertical_alignment: center; text: f; color: Estilo.texto; }
-                                    toque_caja := TouchArea { clicked => { cajas.close(); root.cambiar_caja(i); } }
+                                    toque_caja := TouchArea { clicked => { root.cambiar_caja(i); cajas.close(); atajos.focus(); } }
                                 }
                             }
                         }
