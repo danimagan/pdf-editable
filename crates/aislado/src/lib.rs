@@ -35,7 +35,9 @@ pub struct Taller {
 impl Taller {
     /// El propio ejecutable y PDFium, en la carpeta indicada o junto a él.
     pub fn nuevo(pdfium: Option<&Path>) -> Result<Taller, Error> {
-        Ok(Taller { programa: std::env::current_exe().map_err(|_| Error::SinAislar)?, pdfium: nucleo::buscar_pdfium(pdfium)? })
+        // El proceso aislado trabaja desde otra carpeta: una ruta relativa no le sirve
+        let pdfium = std::path::absolute(nucleo::buscar_pdfium(pdfium)?).map_err(|_| Error::SinPdfium)?;
+        Ok(Taller { programa: std::env::current_exe().map_err(|_| Error::SinAislar)?, pdfium })
     }
 }
 
