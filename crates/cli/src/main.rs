@@ -1,20 +1,25 @@
 //! `pdf-editable`: línea de comandos de «PDF Editable».
 
-use nucleo::{Limites, Pagina};
-use std::path::PathBuf;
+use nucleo::{Catalogo, Limites, Opciones, Pagina, SiExiste};
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 const AYUDA: &str = "\
 pdf-editable — PDF Editable
 
-Versión en desarrollo: de momento solo analiza los PDF, todavía no los convierte.
+Uso: pdf-editable [opciones] <archivo.pdf | carpeta>...
 
-Uso: pdf-editable --analizar [opciones] <archivo.pdf | carpeta>...
+Crea nombre-editable.pdf junto a cada PDF, con el texto editable.
 
 Opciones:
+  --si-existe <qué>    si el editable ya existe: dejar (por defecto), sustituir o numerar
   --sin-subcarpetas    en las carpetas, no entra en las subcarpetas
   --max-paginas <n>    páginas como mucho (por defecto 30; 0 = sin límite)
+  --clave              lee de la entrada estándar la contraseña de los PDF que la pidan
+  --quitar-clave       el editable de esos PDF sale sin contraseña (por defecto, con la misma)
+  --analizar           solo cuenta las páginas y dice si son digitales o escaneadas
   --pdfium <carpeta>   carpeta donde está la biblioteca PDFium
+  --fuentes <carpeta>  otra carpeta donde buscar fuentes
   -h, --help           esta ayuda
   -V, --version        versión
 ";
@@ -22,6 +27,8 @@ Opciones:
 fn main() -> ExitCode {
     let mut rutas = Vec::new();
     let (mut analizar, mut subcarpetas, mut pdfium) = (false, true, None);
+    let (mut pedir, mut mantener_clave, mut si_existe) = (false, true, SiExiste::default());
+    let mut fuentes = Catalogo::carpetas_del_sistema();
     let mut limites = Limites::default();
     let mut args = std::env::args_os().skip(1);
     while let Some(a) = args.next() {
@@ -35,7 +42,15 @@ fn main() -> ExitCode {
                 return ExitCode::SUCCESS;
             }
             Some("--analizar") => analizar = true,
+            Some("--clave") => pedir = true,
+            Some("--quitar-clave") => mantener_clave = false,
             Some("--sin-subcarpetas") => subcarpetas = false,
+            Some("--si-existe") => match args.next().as_deref().and_then(|v| v.to_str()) {
+                Some("dejar") => si_existe = SiExiste::Dejar,
+                Some("sustituir") => si_existe = SiExiste::Sustituir,
+                Some("numerar") => si_existe = SiExiste::Numerar,
+                _ => return uso("--si-existe admite dejar, sustituir o numerar"),
+            },
             Some("--max-paginas") => match args.next().and_then(|v| v.to_str()?.parse::<usize>().ok()) {
                 Some(n) => limites.paginas = (n > 0).then_some(n),
                 None => return uso("--max-paginas necesita un número"),
@@ -44,13 +59,25 @@ fn main() -> ExitCode {
                 Some(v) => pdfium = Some(PathBuf::from(v)),
                 None => return uso("--pdfium necesita una carpeta"),
             },
+            Some("--fuentes") => match args.next() {
+                Some(v) => fuentes.push(PathBuf::from(v)),
+                None => return uso("--fuentes necesita una carpeta"),
+            },
             Some(s) if s.starts_with("--") => return uso(&format!("opción desconocida: {s}")),
             _ => rutas.push(PathBuf::from(a)),
         }
     }
-    if !analizar || rutas.is_empty() {
-        return uso("indica --analizar y al menos un PDF o una carpeta");
+    if rutas.is_empty() {
+        return uso("indica al menos un PDF o una carpeta");
     }
+    let mut clave = String::new();
+    if pedir {
+        eprint!("Contraseña de los PDF protegidos: ");
+        if std::io::stdin().read_line(&mut clave).is_err() {
+            return uso("no se puede leer la contraseña");
+        }
+    }
+    let clave = pedir.then(|| clave.trim_end_matches(['\r', '\n']));
     let pdfium = match nucleo::cargar_pdfium(pdfium.as_deref()) {
         Ok(p) => p,
         Err(e) => {
@@ -58,30 +85,85 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    let catalogo = if analizar { Catalogo::default() } else { Catalogo::leer(&fuentes) };
     let mut bien = true;
     for ruta in nucleo::expandir(&rutas, subcarpetas) {
         let nombre = ruta.file_name().unwrap_or_default().to_string_lossy();
-        let resultado = std::fs::read(&ruta).map_err(|e| nucleo::Error::Lectura(e.kind())).and_then(|datos| {
-            let a = nucleo::analizar(&pdfium, &datos, None)?;
-            limites.comprobar(datos.len() as u64, a.paginas.len())?;
-            Ok(a)
-        });
-        match resultado {
-            Ok(a) => println!(
-                "{nombre}: {} {} ({} con texto, {} escaneadas, {} vacías)",
-                a.paginas.len(),
-                if a.paginas.len() == 1 { "página" } else { "páginas" },
-                a.cuantas(Pagina::Digital),
-                a.cuantas(Pagina::Escaneada),
-                a.cuantas(Pagina::Vacia)
-            ),
-            Err(e) => {
-                bien = false;
-                println!("{nombre}: {e}");
-            }
-        }
+        let hecho = if analizar {
+            analisis(&pdfium, &ruta, clave, &limites)
+        } else {
+            let Some(destino) = si_existe.destino(&ruta) else {
+                println!("{nombre}: ya existe el editable, se deja como está");
+                continue;
+            };
+            conversion(&pdfium, &catalogo, &ruta, &destino, clave, mantener_clave, limites)
+        };
+        println!("{nombre}: {}", hecho.unwrap_or_else(|e| {
+            bien = false;
+            e.to_string()
+        }));
     }
     if bien { ExitCode::SUCCESS } else { ExitCode::FAILURE }
+}
+
+fn leer(ruta: &Path) -> Result<Vec<u8>, nucleo::Error> {
+    std::fs::read(ruta).map_err(|e| nucleo::Error::Lectura(e.kind()))
+}
+
+/// «1 página», «2 páginas»
+fn cuenta(n: usize, uno: &str, varios: &str) -> String {
+    format!("{n} {}", if n == 1 { uno } else { varios })
+}
+
+fn analisis(pdfium: &nucleo::Pdfium, ruta: &Path, clave: Option<&str>, limites: &Limites) -> Result<String, nucleo::Error> {
+    let datos = leer(ruta)?;
+    // La contraseña solo se usa con los que la piden
+    let a = match nucleo::analizar(pdfium, &datos, None) {
+        Err(nucleo::Error::Protegido) if clave.is_some() => nucleo::analizar(pdfium, &datos, clave)?,
+        otro => otro?,
+    };
+    limites.comprobar(datos.len() as u64, a.paginas.len())?;
+    Ok(format!(
+        "{} ({} con texto, {} escaneadas, {} vacías)",
+        cuenta(a.paginas.len(), "página", "páginas"),
+        a.cuantas(Pagina::Digital),
+        a.cuantas(Pagina::Escaneada),
+        a.cuantas(Pagina::Vacia)
+    ))
+}
+
+fn conversion(
+    pdfium: &nucleo::Pdfium,
+    catalogo: &Catalogo,
+    ruta: &Path,
+    destino: &Path,
+    clave: Option<&str>,
+    mantener_clave: bool,
+    limites: Limites,
+) -> Result<String, nucleo::Error> {
+    let datos = leer(ruta)?;
+    // Provisional, mientras se decide: con la variable DERECHA, los importes en columna se alinean a la derecha
+    let importes_a_la_derecha = std::env::var_os("DERECHA").is_some();
+    let convertir = |clave| nucleo::convertir(pdfium, catalogo, &datos, &Opciones { clave, mantener_clave, limites, importes_a_la_derecha });
+    let c = match convertir(None) {
+        Err(nucleo::Error::Protegido) if clave.is_some() => convertir(clave)?,
+        otro => otro?,
+    };
+    nucleo::escribir_seguro(destino, &c.pdf)?;
+    let mut t = format!("convertido, {}, {}, fidelidad {:.1} %", cuenta(c.paginas, "página", "páginas"), cuenta(c.campos, "campo", "campos"), c.fidelidad * 100.0);
+    if c.letras_fijas > 0 {
+        t += &format!(", {} de {} letras sin poder editarse", c.letras_fijas, c.letras);
+    }
+    if c.quitado.firmas > 0 {
+        t += ", sin la firma digital";
+    }
+    if c.quitado.activo {
+        t += ", sin JavaScript ni acciones automáticas";
+    }
+    if c.quitado.adjuntos {
+        t += ", sin adjuntos";
+    }
+    Ok(t)
 }
 
 fn uso(motivo: &str) -> ExitCode {

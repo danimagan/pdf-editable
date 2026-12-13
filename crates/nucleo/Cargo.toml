@@ -9,8 +9,15 @@ repository.workspace = true
 [dependencies]
 # Leer el texto y dibujar las páginas
 pdfium-render = "0.9.7"
+# Escribir el PDF nuevo
+lopdf = { version = "0.48", default-features = false }
+# Claves al azar para cifrar
+getrandom = "0.4"
+# Leer las fuentes
+skrifa = "0.50"
+# Comparar el dibujo del original y del nuevo
+image = { version = "0.25", default-features = false }
 
 [dev-dependencies]
 # Solo para crear los documentos inventados de tests/corpus (examples/corpus.rs)
-lopdf = { version = "0.48", default-features = false }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }

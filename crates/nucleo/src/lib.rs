@@ -4,11 +4,22 @@
 //! documento: los errores solo dicen qué ha pasado.
 
 pub mod archivos;
+mod codigos;
+mod contenido;
+mod convertir;
+mod escribir;
+mod estandar;
 pub mod lector;
+mod limpiar;
+mod lineas;
+mod tipografia;
 
 pub use archivos::{SiExiste, es_pdf, escribir_seguro, expandir, ruta_editable};
+pub use convertir::{Convertido, Motivos, Opciones, convertir};
+pub use limpiar::Quitado;
 pub use lector::{Analisis, Pagina, analizar, cargar_pdfium};
 pub use pdfium_render::prelude::Pdfium;
+pub use tipografia::Catalogo;
 use std::time::Duration;
 
 /// Versión del programa.
@@ -22,6 +33,8 @@ pub enum Error {
     NoEsPdf,
     /// Pide contraseña para abrirse.
     Protegido,
+    /// La contraseña dada no lo abre.
+    ClaveIncorrecta,
     PdfDanado,
     Lectura(std::io::ErrorKind),
     Escritura(std::io::ErrorKind),
@@ -44,6 +57,7 @@ impl std::fmt::Display for Error {
             Error::SinPdfium => write!(f, "no se encuentra la biblioteca PDFium"),
             Error::NoEsPdf => write!(f, "no es un PDF"),
             Error::Protegido => write!(f, "el PDF está protegido con contraseña"),
+            Error::ClaveIncorrecta => write!(f, "contraseña incorrecta"),
             Error::PdfDanado => write!(f, "el PDF está dañado y no se puede abrir"),
             Error::Lectura(e) => write!(f, "no se puede leer: {e}"),
             Error::Escritura(e) => write!(f, "no se puede escribir: {e}"),

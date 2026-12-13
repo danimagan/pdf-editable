@@ -1,0 +1,45 @@
+//! Convierte los PDF que recibe y solo imprime números: «doc-01 clave=valor…». Los resultados quedan en la carpeta de
+//! la variable SALIDA_PRIVADA, como doc-01.pdf, para mirarlos a mano.
+
+use nucleo::{Catalogo, Limites, Opciones, cargar_pdfium, convertir};
+use std::path::PathBuf;
+use std::time::Instant;
+
+fn main() {
+    let pdfium = cargar_pdfium(None).expect("PDFium");
+    let carpetas: Vec<PathBuf> = std::env::var("FUENTES").unwrap_or_default().split(':').map(PathBuf::from).collect();
+    let catalogo = Catalogo::leer(&carpetas);
+    let salida = std::env::var_os("SALIDA_PRIVADA").map(PathBuf::from);
+    // El mensaje de un fallo puede llevar texto del documento: solo se dice dónde ha sido
+    std::panic::set_hook(Box::new(|p| {
+        if let Some(l) = p.location() {
+            let archivo: String = std::path::Path::new(l.file()).file_stem().unwrap_or_default().to_string_lossy().to_lowercase().replace('_', "-");
+            println!("total archivo={} linea={}", archivo.chars().take(20).collect::<String>(), l.line());
+        }
+    }));
+    println!("total fuentes={}", catalogo.cuantas());
+    for (i, ruta) in std::env::args_os().skip(1).enumerate() {
+        let n = i + 1;
+        let datos = std::fs::read(&ruta).unwrap_or_default();
+        let t = Instant::now();
+        let op = Opciones { clave: None, mantener_clave: true, limites: Limites::NINGUNO, importes_a_la_derecha: false };
+        // Un fallo del programa en un documento no para los demás
+        let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| convertir(&pdfium, &catalogo, &datos, &op)));
+        let ms = t.elapsed().as_millis();
+        match r {
+            Err(_) => println!("doc-{n:02} estado=cierre-inesperado ms={ms}"),
+            Ok(Err(e)) => println!("doc-{n:02} estado={} ms={ms}", format!("{e:?}").to_lowercase().replace(['(', ')'], "-")),
+            Ok(Ok(c)) => {
+                let m = c.motivos;
+                println!(
+                    "doc-{n:02} estado=ok pag={} campos={} misma={} fidelidad={:.2} letras={} fijas={} enlace={} tipotres={} sinanchos={} codificacion={} oculto={} aspecto={} otros={} firmas={} activo={} adjuntos={} ms={ms} kbantes={} kbdespues={}",
+                    c.paginas, c.campos, c.campos_misma_letra, c.fidelidad * 100.0, c.letras, c.letras_fijas, m.enlace, m.tipo3, m.sin_anchos, m.codificacion, m.oculto, m.aspecto, m.otros,
+                    c.quitado.firmas, c.quitado.activo as u8, c.quitado.adjuntos as u8, datos.len() / 1024, c.pdf.len() / 1024
+                );
+                if let Some(s) = &salida {
+                    let _ = std::fs::write(s.join(format!("doc-{n:02}.pdf")), c.pdf);
+                }
+            }
+        }
+    }
+}

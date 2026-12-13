@@ -50,11 +50,12 @@ pub fn cargar_pdfium(carpeta: Option<&Path>) -> Result<Pdfium, Error> {
     Err(Error::SinPdfium)
 }
 
-fn abrir<'a>(pdfium: &'a Pdfium, datos: &'a [u8], clave: Option<&'a str>) -> Result<PdfDocument<'a>, Error> {
+pub(crate) fn abrir<'a>(pdfium: &'a Pdfium, datos: &'a [u8], clave: Option<&'a str>) -> Result<PdfDocument<'a>, Error> {
     if !crate::es_pdf(datos) {
         return Err(Error::NoEsPdf);
     }
     pdfium.load_pdf_from_byte_slice(datos, clave).map_err(|e| match e {
+        PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::PasswordError) if clave.is_some() => Error::ClaveIncorrecta,
         PdfiumError::PdfiumLibraryInternalError(PdfiumInternalError::PasswordError) => Error::Protegido,
         _ => Error::PdfDanado,
     })
