@@ -1,13 +1,27 @@
 # 🧭 PDF Editable: instrucciones para Claude Code
 
-App para Windows 10 y 11 (64 bits), en [Rust](https://github.com/rust-lang/rust), que convertirá PDF en español o catalán, digitales o escaneados, en PDF con el texto editable: cada línea, un campo de formulario. En desarrollo: hoy solo existe `--analizar`. El estado por fases está en `README.md`.
+App para Windows 10 y 11 (64 bits), en [Rust](https://github.com/rust-lang/rust), que convertirá PDF en español o catalán, digitales o escaneados, en PDF con el texto editable: cada línea, un campo de formulario. En desarrollo: la orden de terminal ya convierte los digitales; los escaneados, todavía no. El estado por fases está en `README.md`.
 
 | Ruta | Qué es |
 |---|---|
-| `crates/nucleo` | Biblioteca: archivos, límites y lectura con [PDFium](https://pdfium.googlesource.com/pdfium/). Sin interfaz ni red |
+| `crates/nucleo` | Biblioteca que hace la conversión. Sin interfaz ni red |
 | `crates/cli` | Ejecutable de terminal `pdf-editable` |
 | `tests/corpus` | PDF inventados y su `SHA256SUMS`, los únicos que admite el control de privacidad |
 | `herramientas` | Recursos, corpus, control de privacidad y hooks de git |
+
+| Módulo de `crates/nucleo/src` | Qué hace |
+|---|---|
+| `lib.rs` | Lo público, los errores y los límites |
+| `archivos.rs` | Qué archivos se convierten, nombre del resultado y escritura segura |
+| `lector.rs` | Lectura y análisis con [PDFium](https://pdfium.googlesource.com/pdfium/) |
+| `convertir.rs` | La conversión entera, la comparación con el original y el cifrado |
+| `limpiar.rs` | Quita JavaScript, adjuntos, acciones peligrosas, XFA y la firma digital |
+| `contenido.rs` | Órdenes de dibujo: dónde cae cada letra y cómo quitarla sin mover lo demás |
+| `codigos.rs` | Fuentes del PDF: letras, anchos y caracteres |
+| `estandar.rs` | Las 14 fuentes estándar, codificaciones y nombres de letras |
+| `lineas.rs` | Agrupa las letras en líneas: cada una, un campo |
+| `tipografia.rs` | Busca la fuente con la que se escribe al editar |
+| `escribir.rs` | Crea los campos de formulario |
 
 ## ⚙️ Órdenes
 
@@ -17,12 +31,16 @@ App para Windows 10 y 11 (64 bits), en [Rust](https://github.com/rust-lang/rust)
 herramientas/recursos.sh linux-x64        # PDFium, necesario para las pruebas
 cargo test --locked --workspace
 cargo clippy --locked --workspace --all-targets -- -D warnings
-cargo run -p pdf-editable -- --analizar --pdfium recursos/linux-x64 tests/corpus
+cargo run --release -p pdf-editable -- --pdfium recursos/linux-x64 --fuentes /usr/share/fonts <copia de tests/corpus>
+PDF_EDITABLE_PDFIUM=recursos/linux-x64 FUENTES=/usr/share/fonts cargo run --release -p nucleo --example medir -- <pdf>...
 python3 -I herramientas/control_privacidad.py indice   # también: historial, probar
 herramientas/crear-corpus.sh              # solo si cambia el corpus
 ```
 
-`--analizar tests/corpus` acaba con error a propósito: el PDF protegido y el de 31 páginas tienen que fallar.
+- **Fuentes:** en WSL hay que indicarlas, porque solo se buscan en las carpetas de Windows; sin ellas salen 0 campos.
+- **`medir`:** solo imprime números (campos, fidelidad, letras fijas y su motivo, tiempo), nunca texto ni nombres.
+- **Convertir:** siempre sobre una copia del corpus en una carpeta temporal, porque los `-editable.pdf` se crean junto al original.
+- **Errores esperados:** con el corpus entero, el PDF protegido y el de 31 páginas tienen que fallar.
 
 ## 📐 Reglas
 

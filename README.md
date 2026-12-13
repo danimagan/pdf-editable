@@ -8,7 +8,7 @@ Aplicación para Windows que convertirá tus PDF en otros cuyo texto podrás **c
 
 > ⚠️ **En desarrollo**
 >
-> Todavía **no convierte ningún PDF y no hay nada que descargar**. Hoy solo existe una orden de terminal que cuenta las páginas de un PDF y dice si son digitales o escaneadas.
+> Todavía **no hay nada que descargar ni una aplicación con ventana**. Desde la terminal ya se convierten los PDF digitales; los escaneados, aún no: salen igual que estaban, sin texto editable.
 
 ## ✨ Qué hará
 
@@ -24,8 +24,8 @@ Aplicación para Windows que convertirá tus PDF en otros cuyo texto podrás **c
 | Fase | Estado |
 |---|---|
 | Pruebas de riesgo | ✅ Hecha |
-| Base: repositorio, pruebas y control de privacidad | ⏳ En curso |
-| PDF digitales | ⚪ Pendiente |
+| Base: repositorio, pruebas y control de privacidad | ✅ Hecha |
+| PDF digitales | ⏳ En curso |
 | Tipografía | ⚪ Pendiente |
 | PDF escaneados | ⚪ Pendiente |
 | Aplicación con ventana | ⚪ Pendiente |
@@ -35,6 +35,7 @@ Aplicación para Windows que convertirá tus PDF en otros cuyo texto podrás **c
 ## 📏 Límites que conviene saber
 
 - **El párrafo no se recoloca:** si alargas una línea, el texto no pasa a la siguiente.
+- **Enlaces:** su texto no se puede editar.
 - **Escaneados:** la letra será muy parecida a la original, no idéntica.
 - **PDF firmados digitalmente:** la copia editable pierde la firma y no vale como documento firmado. El original la conserva.
 
@@ -49,25 +50,49 @@ herramientas/recursos.sh win-x64                   # descarga PDFium y comprueba
 cargo test --workspace
 ```
 
-Analizar un PDF o una carpeta:
+## ▶️ Convertir desde la terminal
+
+Una carpeta entera, con una copia de los documentos de prueba:
 
 ```bash
-cargo run -p pdf-editable -- --analizar --pdfium recursos/win-x64 tests/corpus
+cp -r tests/corpus ../prueba
+cargo run --release -p pdf-editable -- --pdfium recursos/win-x64 ../prueba
 ```
+
+Parte de lo que responde (las letras que no se editan aquí son las de los enlaces):
 
 ```text
-contrato-es.pdf: 2 páginas (2 con texto, 0 escaneadas, 0 vacías)
-contrato-escaneado-es.pdf: 2 páginas (0 con texto, 2 escaneadas, 0 vacías)
+contrato-es.pdf: convertido, 2 páginas, 53 campos, fidelidad 100.0 %
+contrato-escaneado-es.pdf: convertido, 2 páginas, 0 campos, fidelidad 100.0 %
 largo-31-paginas-es.pdf: el PDF supera el límite de páginas
+nomina-es.pdf: convertido, 1 página, 49 campos, fidelidad 99.9 %, 38 de 808 letras sin poder editarse
+nomina-protegida-es.pdf: el PDF está protegido con contraseña
 ```
 
-El límite es de 30 páginas; se cambia con `--max-paginas <n>` (0 = sin límite). Con `--help` salen todas las opciones.
+| Opción | Para qué |
+|---|---|
+| `--si-existe <qué>` | Si el editable ya existe: `dejar` (por defecto), `sustituir` o `numerar` |
+| `--clave` | Pide la contraseña de los PDF protegidos |
+| `--quitar-clave` | El editable de esos PDF sale sin contraseña |
+| `--max-paginas <n>` | Páginas como mucho: 30 por defecto; 0 = sin límite |
+| `--analizar` | No convierte: cuenta las páginas y dice si son digitales o escaneadas |
+
+Con `--help` salen todas.
+
+- **Fidelidad:** cada conversión se compara con el original, dibujando los dos con [PDFium](https://pdfium.googlesource.com/pdfium/). El porcentaje es el de la página que peor sale. Si un campo no se ve igual, ese texto se deja como estaba, sin editar.
+- **Contraseña:** si el PDF la pide para abrirse, el editable conserva la misma, salvo con `--quitar-clave`.
+- **Seguridad:** el editable sale sin JavaScript, adjuntos ni acciones automáticas.
+
+## 🧩 Bibliotecas
 
 | Biblioteca | Para qué |
 |---|---|
-| [PDFium](https://pdfium.googlesource.com/pdfium/) | Leer los PDF. `recursos.sh` baja las compilaciones de [pdfium-binaries](https://github.com/bblanchon/pdfium-binaries) y comprueba su SHA-256 |
+| [PDFium](https://pdfium.googlesource.com/pdfium/) | Leer el texto y dibujar las páginas. `recursos.sh` baja las compilaciones de [pdfium-binaries](https://github.com/bblanchon/pdfium-binaries) |
 | [pdfium-render](https://github.com/ajrcarey/pdfium-render) | Usar [PDFium](https://pdfium.googlesource.com/pdfium/) desde [Rust](https://github.com/rust-lang/rust) |
-| [lopdf](https://github.com/J-F-Liu/lopdf) e [image](https://github.com/image-rs/image) | De momento, solo crear los documentos de prueba |
+| [lopdf](https://github.com/J-F-Liu/lopdf) | Escribir el PDF nuevo |
+| [skrifa](https://github.com/googlefonts/fontations) | Leer las fuentes |
+| [image](https://github.com/image-rs/image) | Comparar el dibujo del original y el del editable |
+| [getrandom](https://github.com/rust-random/getrandom) | Generar las claves de cifrado |
 
 ## 🔒 Documentos de prueba y privacidad
 
