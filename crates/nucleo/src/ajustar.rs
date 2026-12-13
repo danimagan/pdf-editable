@@ -7,7 +7,7 @@ use crate::aspecto::{self, Alineacion, Aspecto, Escritura, Letra};
 use crate::contenido::Caja;
 use crate::convertir::{medidas, proteger};
 use crate::escribir::MARGEN;
-use crate::{Catalogo, Error, codigos};
+use crate::{Catalogo, Error, codigos, tipografia};
 use lopdf::{Dictionary, Document, LoadOptions, Object, ObjectId};
 use pdfium_render::prelude::*;
 use std::collections::{BTreeMap, HashSet};
@@ -156,6 +156,47 @@ impl Editor {
         self.letra(clave).is_some()
     }
 
+    /// La tipografía con esa negrita, esa cursiva y ese subrayado: la auténtica si está en el documento o en el equipo, y si
+    /// no, una imitada. `None` si haría falta quitar la negrita o la cursiva y no está la normal.
+    pub fn variante(&mut self, catalogo: &Catalogo, clave: &str, negrita: bool, cursiva: bool, subrayada: bool) -> Option<String> {
+        let l = self.letra(clave)?;
+        if (l.negrita, l.cursiva, l.subrayada) == (negrita, cursiva, subrayada) {
+            return Some(clave.to_string());
+        }
+        let cara = aspecto::partir(clave).0.to_string();
+        let (familia, n, c) = tipografia::familia(&cara);
+        // La que tiene las dos cosas; si no, la que tiene una, y la otra se imita
+        let mut base = None;
+        for (n2, c2) in [(negrita, cursiva), (negrita, false), (false, cursiva), (false, false)] {
+            if (n2 && !negrita) || (c2 && !cursiva) {
+                continue;
+            }
+            let suya = || self.letras.iter().find(|l| !l.derivada && tipografia::familia(&l.clave) == (familia.clone(), n2, c2)).map(|l| l.clave.clone());
+            let nombre = if (n2, c2) == (n, c) { Some(cara.clone()) } else { suya().or_else(|| catalogo.cara(&familia, n2, c2).map(str::to_string)) };
+            if let Some(nombre) = nombre {
+                base = Some((nombre, negrita && !n2, cursiva && !c2));
+                break;
+            }
+        }
+        let (nombre, imitar_negrita, imitar_cursiva) = base?;
+        if !self.traer(catalogo, &nombre) {
+            // Solo queda la subrayada: se le quita la raya
+            let l = self.letra(clave).filter(|l| l.subrayada && aspecto::partir(clave).1 == (false, false))?.clone();
+            let l = l.sin_raya(&mut self.doc)?;
+            self.letras.push(l);
+        }
+        if !imitar_negrita && !imitar_cursiva && !subrayada {
+            return Some(nombre);
+        }
+        let marcas = [(imitar_negrita, "N"), (imitar_cursiva, "C"), (subrayada, "S")].iter().filter(|m| m.0).map(|m| m.1).collect::<String>();
+        let nueva = format!("{nombre}-PE{marcas}");
+        if self.letra(&nueva).is_none() {
+            let l = self.letra(&nombre)?.clone().derivar(&mut self.doc, imitar_negrita, imitar_cursiva, subrayada)?;
+            self.letras.push(l);
+        }
+        Some(nueva)
+    }
+
     pub fn campo(&self, id: u32) -> Option<&Puesto> {
         self.campos.iter().find(|p| p.id == id)
     }
@@ -172,8 +213,10 @@ impl Editor {
         let vieja = c.zona.unwrap_or(p.zona);
         let a = self.aspecto(p, Some(&c));
         let largo = |z: &Caja| if self.de_lado(p) { z[3] - z[1] } else { z[2] - z[0] };
-        if a.alineacion == Alineacion::Justificada && (largo(&zona) - largo(&vieja)).abs() > 0.01 && self.letra(&a.letra).is_some() {
-            c.aspecto = Some(Aspecto { justificado_a: None, ..a.clone() });
+        let estira = a.alineacion == Alineacion::Justificada && (largo(&zona) - largo(&vieja)).abs() > 0.01;
+        if (estira || a.fondo.is_some()) && self.letra(&a.letra).is_some() {
+            // Se vuelve a escribir: el espaciado o el fondo cambian con la caja
+            c.aspecto = Some(Aspecto { justificado_a: a.justificado_a.filter(|_| !estira), ..a.clone() });
         }
         c.zona = Some(zona);
         Some(c)
@@ -257,7 +300,8 @@ impl Editor {
             }
             let mut zona = self.hojas[p.pagina].al_pdf(&valida(&c.zona.unwrap_or(p.zona))?);
             let a = self.aspecto(p, Some(c));
-            if a.alineacion == Alineacion::Justificada && a.justificado_a.is_some() {
+            // Con fondo, la caja es justo la que se ve
+            if a.alineacion == Alineacion::Justificada && a.justificado_a.is_some() && a.fondo.is_none() {
                 alargar(&mut zona, p.giro, p.holgura);
             }
             match &c.aspecto {

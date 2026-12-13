@@ -38,7 +38,7 @@ Aplicación para Windows que convertirá tus PDF en otros cuyo texto podrás **c
 - **El párrafo no se recoloca:** si alargas una línea, el texto no pasa a la siguiente.
 - **Columnas alineadas a la derecha:** los importes y otros textos así crecen hacia la izquierda.
 - **Símbolos:** los que no se podrían volver a escribir se quedan fijos; el resto de la línea sí se edita.
-- **Enlaces (web, correo, teléfono):** se editan o se borran como cualquier otro texto, pero en el editable ya no abren nada. Al editarlos desaparece el subrayado.
+- **Enlaces (web, correo, teléfono):** se editan o se borran como cualquier otro texto, pero en el editable ya no abren nada. El subrayado se conserva.
 - **Escaneados:** la letra será muy parecida a la original, no idéntica.
 - **PDF firmados digitalmente:** la copia editable pierde la firma y no vale como documento firmado. El original la conserva.
 

@@ -23,10 +23,10 @@ App para Windows 10 y 11 (64 bits), en [Rust](https://github.com/rust-lang/rust)
 | `estandar.rs` | Las 14 fuentes estándar, codificaciones y nombres de letras |
 | `lineas.rs` | Agrupa las letras en líneas: cada una, un campo. Decide hacia qué lado crece |
 | `tipografia.rs` | Busca la fuente con la que se escribe al editar: la misma o la de ancho más parecido |
-| `completar.rs` | Completa la fuente recortada del PDF: sus propias letras y, las que falten, de la más parecida |
+| `completar.rs` | Completa la fuente recortada del PDF: sus propias letras y, las que falten, de la más parecida. También imita negrita y cursiva, y mete el subrayado dentro de las letras |
 | `escribir.rs` | Crea los campos de formulario |
 | `ajustar.rs` | Motor del editor de campos: moverlos, estirarlos, borrarlos y cambiar su aspecto en un PDF ya convertido |
-| `aspecto.rs` | Texto, tipografía, tamaño, espaciado y alineación de un campo: cómo se leen y cómo se vuelven a escribir |
+| `aspecto.rs` | Texto, tipografía, tamaño, espaciado, alineación y colores de un campo: cómo se leen y cómo se vuelven a escribir |
 
 ## ⚙️ Órdenes
 

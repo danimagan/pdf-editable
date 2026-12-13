@@ -1,14 +1,16 @@
-//! Cómo se ve el texto de un campo en el editor: tipografía, tamaño, espacio entre letras y alineación.
+//! Cómo se ve el texto de un campo en el editor: tipografía, tamaño, espacio entre letras, alineación y colores.
 
 use crate::codigos::{diccionario, flujo, lista, numeros};
 use crate::contenido::Caja;
 use crate::escribir::{ESPECIALES, MARGEN, con_espaciado, especial_libre, lleva_especiales, n, real, utf16};
-use crate::tipografia::{Completa, codigo, dibujado};
+use crate::completar::{Variante, variar};
+use crate::tipografia::{Completa, codigo, dibujado, familia};
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream, StringFormat, dictionary};
 use skrifa::instance::{LocationRef, Size};
 use skrifa::string::StringId;
 use skrifa::{FontRef, MetadataProvider};
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Alineacion {
@@ -33,7 +35,13 @@ pub struct Aspecto {
     pub alineacion: Alineacion,
     /// Ancho al que se justifica, en puntos. `None`: el del campo.
     pub justificado_a: Option<f64>,
+    /// Rojo, verde y azul.
+    pub color: Rgb,
+    /// El de la caja. `None`: transparente.
+    pub fondo: Option<Rgb>,
 }
+
+pub type Rgb = [u8; 3];
 
 /// Una tipografía del documento.
 #[derive(Debug, Clone)]
@@ -45,12 +53,21 @@ pub struct Letra {
     /// La fuente del PDF, con los anchos sin espaciado.
     modelo: Dictionary,
     anchos: Vec<f64>,
+    ttf: Rc<Vec<u8>>,
+    /// Lleva una raya debajo de cada letra.
+    pub subrayada: bool,
+    pub negrita: bool,
+    pub cursiva: bool,
+    /// Está hecha a partir de otra, imitando la negrita o la cursiva o con la raya: no se ofrece en la lista.
+    pub derivada: bool,
     pub(crate) ascendente: f64,
     pub(crate) descendente: f64,
 }
 
 /// En los campos justificados, el ancho al que lo están: 0, el del campo. Es una entrada propia: los lectores la ignoran.
 pub const JUSTIFICADO: &str = "PEJustificado";
+/// En las fuentes con la negrita o la cursiva imitadas, la fuente de la que salen, para poder volver a ella.
+const ORIGEN: &str = "PEOrigen";
 /// Espacio de más entre palabras hasta el que se justifica, en milésimas. Si hace falta más, la línea es demasiado corta
 /// (la última de un párrafo) y se queda a la izquierda.
 const HUECO_MAXIMO: f64 = 1000.0;
@@ -59,11 +76,11 @@ const HUECO_MINIMO: f64 = -120.0;
 
 impl Letra {
     /// La tipografía de una fuente creada por la app. `None` si es de otro tipo.
-    fn leer(doc: &Document, f: &Dictionary) -> Option<Letra> {
+    pub fn leer(doc: &Document, f: &Dictionary) -> Option<Letra> {
         let clave = String::from_utf8_lossy(f.get(b"BaseFont").ok()?.as_name().ok()?).into_owned();
         let d = diccionario(doc, f.get(b"FontDescriptor").ok()?)?;
         let &[_, descendente, _, ascendente] = numeros(doc, d, b"FontBBox")?.as_slice() else { return None };
-        let ttf = flujo(doc, d, b"FontFile2")?;
+        let ttf = Rc::new(flujo(doc, d, b"FontFile2")?);
         let fuente = FontRef::new(&ttf).ok()?;
         if f.get(b"FirstChar").and_then(Object::as_i64).ok()? != 32 || lista(doc, f, b"Widths")?.len() != 224 {
             return None;
@@ -75,7 +92,22 @@ impl Letra {
         let nombre = fuente.localized_strings(StringId::FULL_NAME).english_or_first().map_or_else(|| clave.clone(), |s| s.to_string());
         let mut modelo = f.clone();
         modelo.set("Widths", anchos.iter().map(|a| Object::Integer(a.round() as i64)).collect::<Vec<_>>());
-        Some(Letra { nombre: nombre.strip_suffix("-PE").unwrap_or(&nombre).to_string(), clave, modelo, anchos, ascendente, descendente })
+        let (cara, imitada, subrayada) = partir(&clave);
+        let (_, negrita, cursiva) = familia(cara);
+        let derivada = cara != clave;
+        Some(Letra {
+            nombre: nombre.strip_suffix("-PE").unwrap_or(&nombre).to_string(),
+            subrayada,
+            negrita: negrita || imitada.0,
+            cursiva: cursiva || imitada.1,
+            derivada,
+            clave,
+            modelo,
+            anchos,
+            ttf: ttf.clone(),
+            ascendente,
+            descendente,
+        })
     }
 
     /// Añade al documento una del equipo.
@@ -83,6 +115,69 @@ impl Letra {
         let id = crate::escribir::incrustar(doc, c);
         let f = doc.get_dictionary(id).ok()?.clone();
         Letra::leer(doc, &f)
+    }
+
+    /// Para hacer otra a partir de ella.
+    fn completa(&self) -> Completa {
+        Completa {
+            ttf: self.ttf.to_vec(),
+            nombre: self.clave.clone(),
+            anchos: self.anchos.clone(),
+            altos: Vec::new(),
+            escala: 1.0,
+            ascendente: self.ascendente,
+            descendente: self.descendente,
+            ancho_caja: (0.0, 1000.0),
+            unidades: 1000.0,
+            fija: self.modelo_fijo(),
+            serifa: false,
+            cursiva: self.cursiva,
+            negrita: self.negrita,
+            misma: true,
+            completada: false,
+        }
+    }
+
+    /// Todas sus letras miden lo mismo.
+    fn modelo_fijo(&self) -> bool {
+        let v: Vec<f64> = (b'a'..=b'z').map(|c| self.anchos[c as usize - 0x20]).collect();
+        v.iter().all(|a| *a > 0.0 && (a - v[0]).abs() < 1.0)
+    }
+
+    /// Añade al documento otra hecha con esta: con la negrita o la cursiva imitadas, o con una raya debajo.
+    pub fn derivar(&self, doc: &mut Document, negrita: bool, cursiva: bool, subrayada: bool) -> Option<Letra> {
+        let marcas: String = [(negrita, 'N'), (cursiva, 'C'), (subrayada, 'S')].iter().filter(|m| m.0).map(|m| m.1).collect();
+        let nombre = format!("{}-PE{marcas}", self.clave);
+        let c = variar(&nombre, &self.nombre, &self.completa(), Variante { sin_raya: false, negrita, cursiva, raya: subrayada.then_some((0.0, 0.0)) })?;
+        let mut l = Letra::incrustar(doc, c)?;
+        if negrita || cursiva {
+            l.modelo.set(ORIGEN, doc.add_object(self.modelo.clone()));
+        }
+        Some(l)
+    }
+
+    /// La misma sin la raya, cuando la original ya no está.
+    pub fn sin_raya(&self, doc: &mut Document) -> Option<Letra> {
+        let nombre = self.clave.strip_suffix('S')?;
+        let nombre = nombre.strip_suffix("-PE").unwrap_or(nombre);
+        let mut l = Letra::incrustar(doc, variar(nombre, &self.nombre, &self.completa(), Variante { sin_raya: true, ..Variante::default() })?)?;
+        if let Ok(o) = self.modelo.get(ORIGEN.as_bytes()) {
+            l.modelo.set(ORIGEN, o.clone());
+        }
+        Some(l)
+    }
+
+    /// La fuente del PDF con ese espaciado, en milésimas tras cada letra y tras cada espacio.
+    pub fn con_espaciado(&self, doc: &mut Document, letras: f64, espacio: f64) -> Option<Dictionary> {
+        let mut f = con_espaciado(&self.modelo, &self.anchos, letras, espacio);
+        if self.subrayada {
+            // La raya tiene que llegar hasta la letra siguiente, esté donde esté
+            let c = variar(&self.clave, &self.nombre, &self.completa(), Variante { sin_raya: true, raya: Some((letras, espacio)), ..Variante::default() })?;
+            let nueva = crate::escribir::incrustar(doc, c);
+            let nueva = doc.objects.remove(&nueva)?;
+            f.set("FontDescriptor", nueva.as_dict().ok()?.get(b"FontDescriptor").ok()?.clone());
+        }
+        Some(f)
     }
 
     /// Los caracteres de un texto que no sabe dibujar.
@@ -102,11 +197,20 @@ impl Letra {
     }
 }
 
+/// El nombre de una fuente sin las marcas de las derivadas, y cuáles lleva: negrita y cursiva imitadas, y raya.
+/// `Georgia-PE-PENS` → `Georgia-PE`, negrita y raya.
+pub fn partir(clave: &str) -> (&str, (bool, bool), bool) {
+    match clave.rsplit_once("-PE") {
+        Some((cara, m)) if !m.is_empty() && ["N", "C", "S", "NC", "NS", "CS", "NCS"].contains(&m) => (cara, (m.contains('N'), m.contains('C')), m.contains('S')),
+        _ => (clave, (false, false), false),
+    }
+}
+
 impl Aspecto {
     /// El de un campo del PDF. Las tipografías que encuentra se añaden a `letras`.
     pub fn leer(doc: &Document, c: &Dictionary, del_formulario: &Dictionary, letras: &mut Vec<Letra>) -> Aspecto {
         let da = c.get(b"DA").and_then(Object::as_str).map(|b| String::from_utf8_lossy(b).into_owned()).unwrap_or_default();
-        let (recurso, cuerpo, _) = partes(&da).unwrap_or_default();
+        let (recurso, cuerpo, color) = partes(&da).unwrap_or_default();
         let del_campo = dibujo(doc, c).and_then(|(_, s)| diccionario(doc, s.dict.get(b"Resources").ok()?)).and_then(|r| diccionario(doc, r.get(b"Font").ok()?));
         let fuente = del_campo.into_iter().chain([del_formulario]).find_map(|d| diccionario(doc, d.get(recurso.as_bytes()).ok()?));
         let nombre = |f: &Dictionary| f.get(b"BaseFont").and_then(Object::as_name).map(|n| String::from_utf8_lossy(n).into_owned()).unwrap_or_default();
@@ -116,7 +220,12 @@ impl Aspecto {
                 return Some(i);
             }
             letras.push(Letra::leer(doc, f)?);
-            Some(letras.len() - 1)
+            let i = letras.len() - 1;
+            // Y la original, si esta la imita
+            if let Some(o) = f.get(ORIGEN.as_bytes()).ok().and_then(|o| diccionario(doc, o)).filter(|o| !letras.iter().any(|l| l.clave == nombre(o))) {
+                letras.extend(Letra::leer(doc, o));
+            }
+            Some(i)
         });
         let (mut separacion, mut palabras) = (0.0, 0.0);
         if let (Some(i), Some(v)) = (letra, fuente.and_then(|f| numeros(doc, f, b"Widths")))
@@ -144,6 +253,8 @@ impl Aspecto {
             palabras,
             alineacion,
             justificado_a: justificado.filter(|a| *a > 0.0),
+            color: rgb(&color.split(' ').filter_map(|t| t.parse().ok()).collect::<Vec<_>>()).unwrap_or_default(),
+            fondo: c.get(b"MK").ok().and_then(|o| rgb(&numeros(doc, diccionario(doc, o)?, b"BG")?)),
         }
     }
 
@@ -189,6 +300,21 @@ fn partes(da: &str) -> Option<(String, f64, String)> {
     Some((v[i - 2].trim_start_matches('/').to_string(), cuerpo, if color { resto.join(" ") } else { "0 g".into() }))
 }
 
+/// Un color del PDF (gris, RGB o CMYK) en RGB.
+fn rgb(v: &[f64]) -> Option<Rgb> {
+    let a = |x: f64| (x.clamp(0.0, 1.0) * 255.0).round() as u8;
+    match *v {
+        [g] => Some([a(g); 3]),
+        [r, g, b] => Some([a(r), a(g), a(b)]),
+        [c, m, y, k] => Some([c, m, y].map(|x| a((1.0 - x) * (1.0 - k)))),
+        _ => None,
+    }
+}
+
+fn en_pdf(c: Rgb) -> String {
+    c.map(|x| n(x as f64 / 255.0)).join(" ")
+}
+
 /// El dibujo de un campo.
 fn dibujo<'a>(doc: &'a Document, c: &'a Dictionary) -> Option<(ObjectId, &'a Stream)> {
     let id = diccionario(doc, c.get(b"AP").ok()?)?.get(b"N").ok()?.as_reference().ok()?;
@@ -218,7 +344,8 @@ impl Escritura {
             return v.clone();
         }
         let (letras, espacio) = (clave.1 as f64 / 10.0, (clave.1 + clave.2) as f64 / 10.0);
-        let f = if clave.1 == 0 && clave.2 == 0 { l.modelo.clone() } else { con_espaciado(&l.modelo, &l.anchos, letras, espacio) };
+        let lisa = clave.1 == 0 && clave.2 == 0 && !l.subrayada;
+        let f = if lisa { None } else { l.con_espaciado(doc, letras, espacio) }.unwrap_or_else(|| l.modelo.clone());
         let nombre = (1..).map(|i| format!("PEA{i}")).find(|n| !self.recursos.has(n.as_bytes())).unwrap_or_default();
         let v = (nombre, doc.add_object(f));
         self.recursos.set(v.0.clone(), v.1);
@@ -244,7 +371,11 @@ impl Escritura {
         }
         let c = doc.get_dictionary(id).ok()?;
         let da = c.get(b"DA").and_then(Object::as_str).map(|b| String::from_utf8_lossy(b).into_owned()).unwrap_or_default();
-        let color = partes(&da).map_or("0 g".into(), |p| p.2);
+        // Si el color es el que había, se deja como estaba escrito: puede ser gris o CMYK
+        let viejo = partes(&da).map_or("0 g".into(), |p| p.2);
+        let igual = rgb(&viejo.split(' ').filter_map(|t| t.parse().ok()).collect::<Vec<_>>()) == Some(a.color);
+        let color = if igual { viejo } else { format!("{} rg", en_pdf(a.color)) };
+        let mut mk = c.get(b"MK").ok().and_then(|o| diccionario(doc, o)).cloned().unwrap_or_default();
         let viejo = dibujo(doc, c).map(|(i, s)| (i, s.dict.clone()));
         let transparencia = viejo.as_ref().and_then(|(_, d)| diccionario(doc, d.get(b"Resources").ok()?)?.get(b"ExtGState").ok().cloned()).filter(|e| diccionario(doc, e).is_some_and(|e| e.has(b"GS0")));
 
@@ -258,7 +389,15 @@ impl Escritura {
         let cuerpo = n((a.cuerpo * 100.0).round() / 100.0);
         let letras: String = a.texto.chars().filter_map(codigo).map(|b| format!("{b:02X}")).collect();
         let efecto = if transparencia.is_some() { "/GS0 gs\n" } else { "" };
-        let ordenes = format!("/Tx BMC\nq\n{efecto}BT\n{color}\n/{recurso} {cuerpo} Tf\n{} {} Td\n<{letras}> Tj\nET\nQ\nEMC\n", n(x), n(y));
+        // Los lectores dibujan el fondo con el color de /MK cada vez que se edita el campo
+        let fondo = a.fondo.map_or(String::new(), |f| format!("q\n{} rg\n0 0 {} {} re\nf\nQ\n", en_pdf(f), n(ancho), n(alto)));
+        match a.fondo {
+            Some(f) => mk.set("BG", f.map(|x| real(x as f64 / 255.0)).to_vec()),
+            None => {
+                mk.remove(b"BG");
+            }
+        }
+        let ordenes = format!("{fondo}/Tx BMC\nq\n{efecto}BT\n{color}\n/{recurso} {cuerpo} Tf\n{} {} Td\n<{letras}> Tj\nET\nQ\nEMC\n", n(x), n(y));
         let mut recursos = dictionary! { "Font" => dictionary! { recurso.clone() => fuente } };
         if let Some(e) = transparencia {
             recursos.set("ExtGState", e);
@@ -279,6 +418,11 @@ impl Escritura {
         };
         let c = doc.get_dictionary_mut(id).ok()?;
         c.set("AP", dictionary! { "N" => s });
+        if mk.is_empty() {
+            c.remove(b"MK");
+        } else {
+            c.set("MK", mk);
+        }
         c.set("V", utf16(&a.texto));
         c.set("DA", Object::String(format!("/{recurso} {cuerpo} Tf {color}").into_bytes(), StringFormat::Literal));
         c.set("Rect", zona.map(real).to_vec());
@@ -357,11 +501,11 @@ mod tests {
     fn letra() -> Letra {
         // Todas las letras miden media eme; el espacio, un cuarto
         let anchos = (0x20..=0xFFu32).map(|c| if c == 0x20 { 250.0 } else { 500.0 }).collect();
-        Letra { clave: "Inventada".into(), nombre: "Inventada".into(), modelo: Dictionary::new(), anchos, ascendente: 900.0, descendente: -200.0 }
+        Letra { clave: "Inventada".into(), nombre: "Inventada".into(), modelo: Dictionary::new(), anchos, ttf: Rc::default(), subrayada: false, negrita: false, cursiva: false, derivada: false, ascendente: 900.0, descendente: -200.0 }
     }
 
     fn aspecto(texto: &str, alineacion: Alineacion) -> Aspecto {
-        Aspecto { texto: texto.into(), letra: "Inventada".into(), cuerpo: 10.0, separacion: 0.0, palabras: 0.0, alineacion, justificado_a: None }
+        Aspecto { texto: texto.into(), letra: "Inventada".into(), cuerpo: 10.0, separacion: 0.0, palabras: 0.0, alineacion, justificado_a: None, color: [0; 3], fondo: None }
     }
 
     #[test]
@@ -387,10 +531,17 @@ mod tests {
     }
 
     #[test]
+    fn nombres_de_las_derivadas() {
+        assert_eq!(partir("Georgia-PE-PENS"), ("Georgia-PE", (true, false), true));
+        assert_eq!((partir("Georgia-PE").0, partir("Arial-PECA").0, partir("Arial-PEC")), ("Georgia-PE", "Arial-PECA", ("Arial", (false, true), false)));
+    }
+
+    #[test]
     fn solo_se_copia_el_color() {
         assert_eq!(partes("/PE1_2 9.5 Tf 0 0 0.9 rg"), Some(("PE1_2".into(), 9.5, "0 0 0.9 rg".into())));
         assert_eq!(partes("0 g /PE1 9 Tf"), Some(("PE1".into(), 9.0, "0 g".into())));
         assert_eq!(partes("/PE1 9 Tf 1 0 0 1 5 5 cm").unwrap().2, "0 g");
         assert_eq!(partes("9 Tf"), None);
+        assert_eq!((rgb(&[0.5]), rgb(&[0.0, 1.0, 1.0, 0.0]), rgb(&[])), (Some([128; 3]), Some([255, 0, 0]), None));
     }
 }

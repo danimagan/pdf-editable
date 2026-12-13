@@ -18,7 +18,7 @@ mod lineas;
 mod tipografia;
 
 pub use ajustar::{Cambio, Cambios, Editor, LADO_MINIMO, Puesto};
-pub use aspecto::{Alineacion, Aspecto, Letra};
+pub use aspecto::{Alineacion, Aspecto, Letra, Rgb};
 pub use archivos::{SiExiste, es_pdf, escribir_seguro, expandir, ruta_editable};
 pub use convertir::{Convertido, Motivos, Opciones, convertir};
 pub use limpiar::Quitado;

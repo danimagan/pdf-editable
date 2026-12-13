@@ -145,6 +145,12 @@ impl Catalogo {
         abrir(self.rutas.get(&llave(clave))?, true)
     }
 
+    /// El nombre de la fuente de esa familia con esa negrita y esa cursiva, si se puede elegir.
+    pub fn cara(&self, familia: &str, negrita: bool, cursiva: bool) -> Option<&str> {
+        let l = format!("{familia}{}{}", if negrita { "bold" } else { "" }, if cursiva { "italic" } else { "" });
+        self.elegibles.iter().find(|e| llave(&e.clave) == l).map(|e| e.clave.as_str())
+    }
+
     /// La misma fuente está en el equipo.
     pub fn tiene(&self, nombre: &str) -> bool {
         self.rutas.contains_key(&llave(nombre))
@@ -247,6 +253,15 @@ fn llave(nombre: &str) -> String {
     let n = n.strip_suffix("mt").unwrap_or(&n);
     let n = n.strip_suffix("ps").unwrap_or(n);
     n.strip_suffix("regular").unwrap_or(n).to_string()
+}
+
+/// La familia de una fuente por su nombre, y si es negrita y cursiva. Los pesos intermedios son familias aparte.
+pub fn familia(nombre: &str) -> (String, bool, bool) {
+    let l = llave(nombre.strip_suffix("-PE").unwrap_or(nombre));
+    let (l, cursiva) = l.strip_suffix("italic").map_or((l.as_str(), false), |r| (r, true));
+    let intermedia = ["semi", "demi", "extra", "ultra"].iter().any(|p| l.ends_with(&format!("{p}bold")));
+    let (l, negrita) = l.strip_suffix("bold").filter(|_| !intermedia).map_or((l, false), |r| (r, true));
+    (l.to_string(), negrita, cursiva)
 }
 
 /// Lo que hace falta saber de una fuente sin cargarla entera.
@@ -383,6 +398,14 @@ mod tests {
         assert_eq!(llave("ArialMT"), llave("Arial"));
         assert_eq!(llave("TimesNewRomanPSMT"), "timesnewroman");
         assert_eq!(llave("Carlito-Regular"), llave("Carlito"));
+    }
+
+    #[test]
+    fn familias() {
+        let f = |n: &str| familia(n);
+        assert_eq!(f("TimesNewRomanPS-BoldItalicMT"), ("timesnewroman".into(), true, true));
+        assert_eq!((f("ArialMT"), f("Arial-BoldMT")), (("arial".into(), false, false), ("arial".into(), true, false)));
+        assert_eq!((f("Georgia-Italic-PE"), f("SegoeUI-Semibold")), (("georgia".into(), false, true), ("segoeuisemibold".into(), false, false)));
     }
 
     #[test]

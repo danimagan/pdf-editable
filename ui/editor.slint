@@ -11,7 +11,13 @@ export struct CampoVista { zona: Zona, texto: string, elegido: bool }
 /// Una línea de la lista de tipografías. Las que no tienen clave son los títulos.
 export struct LetraVista { clave: string, nombre: string }
 /// El aspecto de los campos elegidos, para la barra. Vacío o -1: no hay ninguno o no coinciden.
-export struct AspectoVista { letra: string, cuerpo: string, separacion: string, alineacion: int }
+export struct AspectoVista {
+    letra: string, cuerpo: string, separacion: string, alineacion: int,
+    negrita: bool, cursiva: bool, subrayado: bool,
+    /// Transparentes si no hay ninguno o no coinciden.
+    color: color, fondo: color,
+}
+export struct Tinte { valor: color, codigo: string }
 export enum Aviso { ninguno, clave, sin_guardar }
 
 /// Un tirador para cambiar el tamaño. `h` y `v`: qué lados mueve (-1, izquierda o arriba; 1, derecha o abajo).
@@ -53,7 +59,7 @@ component Cifra {
     callback paso(int);
     /// El foco vuelve a la página.
     callback salir();
-    width: 122px;
+    width: 108px;
     // Lo que se ha escrito y aún no se ha aplicado
     property <bool> escrito;
     public function aplicar() {
@@ -69,7 +75,7 @@ component Cifra {
             Tooltip { text: @markdown("\{root.ayuda}"); }
         }
         texto := LineEdit {
-            width: 76px;
+            width: 62px;
             enabled: root.enabled;
             text: root.valor;
             accessible_label: root.etiqueta;
@@ -87,6 +93,86 @@ component Cifra {
             alignment: center;
             BotonIcono { width: 22px; height: 16px; lado: 12px; icono: Iconos.subir; etiqueta: root.etiqueta + ": más"; ayuda: root.ayuda; enabled: root.enabled; clicked => { root.aplicar(); root.paso(1); } }
             BotonIcono { width: 22px; height: 16px; lado: 12px; icono: Iconos.desplegar; etiqueta: root.etiqueta + ": menos"; ayuda: root.ayuda; enabled: root.enabled; clicked => { root.aplicar(); root.paso(-1); } }
+        }
+    }
+}
+
+/// Una fila de colores para elegir.
+component Muestrario {
+    in property <[Tinte]> colores;
+    callback elegir(string);
+    height: 26px;
+    HorizontalLayout {
+        alignment: start;
+        for c in root.colores : Rectangle {
+            width: 26px;
+            accessible_role: button;
+            accessible_label: "Color " + c.codigo;
+            accessible_action_default => { root.elegir(c.codigo); }
+            Rectangle {
+                width: 20px;
+                height: 20px;
+                border_radius: 3px;
+                background: c.valor;
+                border_width: toque.has_hover ? 2px : 1px;
+                border_color: toque.has_hover ? Estilo.texto : Estilo.borde_control;
+            }
+            toque := TouchArea { clicked => { root.elegir(c.codigo); } }
+            Tooltip { text: @markdown("\{c.codigo}"); }
+        }
+    }
+}
+
+/// Botón que despliega una paleta. La franja del icono enseña el color que hay.
+component BotonColor {
+    in property <image> icono;
+    in property <string> etiqueta;
+    in property <bool> enabled;
+    in property <color> valor;
+    in property <[Tinte]> primera;
+    in property <[Tinte]> segunda;
+    in property <[Tinte]> del_documento;
+    /// Se puede dejar sin color.
+    in property <bool> quitable;
+    /// El código, o vacío para quitarlo.
+    callback poner(string);
+    callback salir();
+    width: 36px;
+    height: 36px;
+    function dar(codigo: string) { paleta.close(); root.poner(codigo); root.salir(); }
+    BotonIcono { icono: root.icono; etiqueta: root.etiqueta; enabled: root.enabled; clicked => { paleta.show(); } }
+    Rectangle { x: 12.5px; y: 21.6px; width: 11px; height: 2.8px; background: root.valor; }
+    paleta := PopupWindow {
+        x: 0px;
+        y: root.height + 2px;
+        width: 284px;
+        height: capas.preferred_height;
+        close_policy: close_on_click_outside;
+        Rectangle {
+            background: Estilo.fondo;
+            border_radius: Estilo.radio_capa;
+            border_width: 1px;
+            border_color: Estilo.borde_control;
+            capas := VerticalLayout {
+                padding: 12px;
+                spacing: 6px;
+                Text { text: root.etiqueta; color: Estilo.texto; font_weight: Estilo.peso_fuerte; }
+                Muestrario { colores: root.primera; elegir(c) => { root.dar(c); } }
+                Muestrario { colores: root.segunda; elegir(c) => { root.dar(c); } }
+                if root.del_documento.length > 0 : Text { text: "Del documento"; color: Estilo.texto_secundario; font_size: Estilo.letra_secundaria; }
+                if root.del_documento.length > 0 : Muestrario { colores: root.del_documento; elegir(c) => { root.dar(c); } }
+                codigo := LineEdit {
+                    placeholder_text: "Código: #1F5FA8";
+                    accessible_label: "Código del color";
+                    init => { self.focus(); }
+                    accepted(t) => { if (t != "") { root.dar(t); } }
+                    key_pressed(e) => {
+                        if (e.text == Key.Escape) { paleta.close(); root.salir(); return accept; }
+                        return reject;
+                    }
+                }
+                if root.quitable : Button { text: "Sin fondo"; clicked => { root.dar(""); } }
+            }
         }
     }
 }
@@ -126,7 +212,7 @@ export component VentanaEditor inherits Window {
     default_font_size: Estilo.letra_cuerpo;
     preferred_width: 1000px;
     preferred_height: 760px;
-    min_width: 720px;
+    min_width: 860px;
     min_height: 420px;
 
     in property <string> nombre;
@@ -180,6 +266,13 @@ export component VentanaEditor inherits Window {
     callback paso_cuerpo(int);
     callback paso_separacion(int);
     callback alinear(int);
+    /// 0, negrita; 1, cursiva; 2, subrayado.
+    callback adornar(int);
+    callback poner_color(string);
+    callback poner_fondo(string);
+    /// 0, mayúsculas; 1, minúsculas; 2, la primera letra; 3, la de cada palabra.
+    callback cambiar_caja(int);
+    in property <[Tinte]> colores;
     callback dar_clave(string);
     /// Contestación a «¿Guardar los cambios?»: guardar o no
     callback seguir(bool);
@@ -204,6 +297,14 @@ export component VentanaEditor inherits Window {
     }
     /// Aplica el número que se está escribiendo, antes de elegir otro campo o guardar.
     public function confirmar() { caja_cuerpo.aplicar(); caja_separacion.aplicar(); }
+    /// Los atajos de formato, que valen también mientras se escribe.
+    function formato(tecla: string) -> bool {
+        if (root.cuantos == 0) { return false; }
+        if (tecla == "b") { root.adornar(0); return true; }
+        if (tecla == "i") { root.adornar(1); return true; }
+        if (tecla == "u") { root.adornar(2); return true; }
+        return false;
+    }
     public function ir_al_texto() {
         if (root.cuantos == 1) { caja_texto.focus(); caja_texto.select_all(); }
     }
@@ -252,6 +353,7 @@ export component VentanaEditor inherits Window {
         key_pressed(e) => {
             if (root.aviso != Aviso.ninguno) { return reject; }
             if (e.modifiers.control) {
+                if (root.formato(e.text)) { return accept; }
                 if (e.text == "o") { root.abrir(); return accept; }
                 if (e.text == "s" && root.modificado) { root.guardar(); return accept; }
                 if (e.text == "z" && root.se_puede_deshacer) { root.deshacer(); return accept; }
@@ -314,25 +416,10 @@ export component VentanaEditor inherits Window {
                 padding_left: 12px;
                 padding_right: 12px;
                 spacing: 4px;
-                caja_texto := LineEdit {
-                    min_width: 160px;
-                    horizontal_stretch: 1;
-                    enabled: root.cuantos == 1;
-                    text <=> root.texto;
-                    accessible_label: "Texto del campo";
-                    placeholder_text: root.cuantos == 0 ? "Elige un campo" : root.cuantos == 1 ? "Sin texto" : root.cuantos + " campos elegidos";
-                    edited(t) => { root.escribir(t); }
-                    accepted => { atajos.focus(); }
-                    key_pressed(e) => {
-                        if (e.text == Key.Escape) { atajos.focus(); return accept; }
-                        if (e.modifiers.control && e.text == "z") { root.deshacer(); return accept; }
-                        if (e.modifiers.control && e.text == "y") { root.rehacer(); return accept; }
-                        return reject;
-                    }
-                }
-                Separacion { }
                 boton_letra := Rectangle {
-                    width: 190px;
+                    min_width: 140px;
+                    horizontal_stretch: 1;
+                    max_width: 320px;
                     border_radius: Estilo.radio_control;
                     border_width: foco_letra.has_focus ? 2px : 1px;
                     border_color: foco_letra.has_focus ? Estilo.texto : Estilo.borde_control;
@@ -422,12 +509,108 @@ export component VentanaEditor inherits Window {
                 caja_cuerpo := Cifra { valor: root.aspecto.cuerpo; icono: Iconos.cuerpo; etiqueta: "Tamaño"; ayuda: "Tamaño de la letra, en puntos"; enabled: root.cuantos > 0; poner(t) => { root.poner_cuerpo(t); } paso(p) => { root.paso_cuerpo(p); } salir => { atajos.focus(); } }
                 caja_separacion := Cifra { valor: root.aspecto.separacion; icono: Iconos.separacion; etiqueta: "Espacio entre letras"; ayuda: "Espacio entre letras, en puntos"; enabled: root.cuantos > 0; poner(t) => { root.poner_separacion(t); } paso(p) => { root.paso_separacion(p); } salir => { atajos.focus(); } }
                 Separacion { }
+                BotonIcono { icono: Iconos.negrita; etiqueta: "Negrita"; ayuda: "Negrita (Ctrl+B)"; enabled: root.cuantos > 0; marcado: root.aspecto.negrita; clicked => { root.adornar(0); } }
+                BotonIcono { icono: Iconos.cursiva; etiqueta: "Cursiva"; ayuda: "Cursiva (Ctrl+I)"; enabled: root.cuantos > 0; marcado: root.aspecto.cursiva; clicked => { root.adornar(1); } }
+                BotonIcono { icono: Iconos.subrayado; etiqueta: "Subrayado"; ayuda: "Subrayado (Ctrl+U)"; enabled: root.cuantos > 0; marcado: root.aspecto.subrayado; clicked => { root.adornar(2); } }
+                Rectangle {
+                    width: 36px;
+                    BotonIcono { icono: Iconos.mayusculas; etiqueta: "Mayúsculas y minúsculas"; enabled: root.cuantos > 0; clicked => { cajas.show(); } }
+                    cajas := PopupWindow {
+                        x: 0px;
+                        y: parent.height + 2px;
+                        width: 220px;
+                        height: filas.preferred_height;
+                        close_policy: close_on_click_outside;
+                        Rectangle {
+                            background: Estilo.fondo;
+                            border_radius: Estilo.radio_capa;
+                            border_width: 1px;
+                            border_color: Estilo.borde_control;
+                            filas := VerticalLayout {
+                                padding: 6px;
+                                for f[i] in ["MAYÚSCULAS", "minúsculas", "Primera en mayúscula", "Cada Palabra"] : Rectangle {
+                                    height: 32px * Estilo.escala_texto;
+                                    border_radius: Estilo.radio_control;
+                                    background: toque_caja.has_hover ? Estilo.marcado : transparent;
+                                    accessible_role: button;
+                                    accessible_label: f;
+                                    accessible_action_default => { cajas.close(); root.cambiar_caja(i); }
+                                    Text { x: 10px; height: 100%; vertical_alignment: center; text: f; color: Estilo.texto; }
+                                    toque_caja := TouchArea { clicked => { cajas.close(); root.cambiar_caja(i); } }
+                                }
+                            }
+                        }
+                    }
+                }
+                Separacion { }
+                BotonColor {
+                    icono: Iconos.color;
+                    etiqueta: "Color del texto";
+                    enabled: root.cuantos > 0;
+                    valor: root.aspecto.color;
+                    del_documento: root.colores;
+                    primera: [
+                        { valor: #000000, codigo: "#000000" }, { valor: #404040, codigo: "#404040" }, { valor: #7F7F7F, codigo: "#7F7F7F" }, { valor: #BFBFBF, codigo: "#BFBFBF" }, { valor: #FFFFFF, codigo: "#FFFFFF" },
+                        { valor: #7B3F00, codigo: "#7B3F00" }, { valor: #C00000, codigo: "#C00000" }, { valor: #FF0000, codigo: "#FF0000" }, { valor: #ED7D31, codigo: "#ED7D31" }, { valor: #FFC000, codigo: "#FFC000" },
+                    ];
+                    segunda: [
+                        { valor: #FFFF00, codigo: "#FFFF00" }, { valor: #92D050, codigo: "#92D050" }, { valor: #00B050, codigo: "#00B050" }, { valor: #006B3C, codigo: "#006B3C" }, { valor: #00B0F0, codigo: "#00B0F0" },
+                        { valor: #0070C0, codigo: "#0070C0" }, { valor: #1F5FA8, codigo: "#1F5FA8" }, { valor: #002060, codigo: "#002060" }, { valor: #7030A0, codigo: "#7030A0" }, { valor: #C2185B, codigo: "#C2185B" },
+                    ];
+                    poner(c) => { root.poner_color(c); }
+                    salir => { atajos.focus(); }
+                }
+                BotonColor {
+                    icono: Iconos.fondo;
+                    etiqueta: "Color de fondo";
+                    enabled: root.cuantos > 0;
+                    valor: root.aspecto.fondo;
+                    del_documento: root.colores;
+                    quitable: true;
+                    // Tonos claros, sobre los que se lee el texto, y algunos oscuros para texto blanco
+                    primera: [
+                        { valor: #FFFFFF, codigo: "#FFFFFF" }, { valor: #F2F2F2, codigo: "#F2F2F2" }, { valor: #D9D9D9, codigo: "#D9D9D9" }, { valor: #FFF2CC, codigo: "#FFF2CC" }, { valor: #FFFF00, codigo: "#FFFF00" },
+                        { valor: #FCE4D6, codigo: "#FCE4D6" }, { valor: #F8CBAD, codigo: "#F8CBAD" }, { valor: #FADADD, codigo: "#FADADD" }, { valor: #E2EFDA, codigo: "#E2EFDA" }, { valor: #C6E0B4, codigo: "#C6E0B4" },
+                    ];
+                    segunda: [
+                        { valor: #DDEBF7, codigo: "#DDEBF7" }, { valor: #BDD7EE, codigo: "#BDD7EE" }, { valor: #E4DFEC, codigo: "#E4DFEC" }, { valor: #CCC0DA, codigo: "#CCC0DA" }, { valor: #000000, codigo: "#000000" },
+                        { valor: #404040, codigo: "#404040" }, { valor: #C00000, codigo: "#C00000" }, { valor: #006B3C, codigo: "#006B3C" }, { valor: #1F5FA8, codigo: "#1F5FA8" }, { valor: #002060, codigo: "#002060" },
+                    ];
+                    poner(c) => { root.poner_fondo(c); }
+                    salir => { atajos.focus(); }
+                }
+                Separacion { }
                 for a[i] in [
                     { icono: Iconos.a_la_izquierda, nombre: "Alinear a la izquierda" },
                     { icono: Iconos.al_centro, nombre: "Centrar" },
                     { icono: Iconos.a_la_derecha, nombre: "Alinear a la derecha" },
                     { icono: Iconos.justificar, nombre: "Justificar al ancho del campo" },
                 ] : BotonIcono { icono: a.icono; etiqueta: a.nombre; enabled: root.cuantos > 0; marcado: root.aspecto.alineacion == i; clicked => { root.alinear(i); } }
+                Rectangle { horizontal_stretch: 0.01; }
+            }
+            HorizontalLayout {
+                visible: root.abierto;
+                height: root.abierto ? self.preferred_height : 0px;
+                padding_left: 12px;
+                padding_right: 12px;
+                padding_bottom: root.abierto ? 8px : 0px;
+                caja_texto := LineEdit {
+                    min_width: 160px;
+                    horizontal_stretch: 1;
+                    enabled: root.cuantos == 1;
+                    text <=> root.texto;
+                    accessible_label: "Texto del campo";
+                    placeholder_text: root.cuantos == 0 ? "Elige un campo" : root.cuantos == 1 ? "Sin texto" : root.cuantos + " campos elegidos";
+                    edited(t) => { root.escribir(t); }
+                    accepted => { atajos.focus(); }
+                    key_pressed(e) => {
+                        if (e.text == Key.Escape) { atajos.focus(); return accept; }
+                        if (e.modifiers.control && root.formato(e.text)) { return accept; }
+                        if (e.modifiers.control && e.text == "z") { root.deshacer(); return accept; }
+                        if (e.modifiers.control && e.text == "y") { root.rehacer(); return accept; }
+                        return reject;
+                    }
+                }
             }
 
             // --- La página ---

@@ -131,7 +131,7 @@ pub fn completar(nombre: &str, propias: &Contornos, muestra: &Muestra, parecida:
     if suyas.len() < MINIMAS {
         return None;
     }
-    let otras = dibujos(parecida)?;
+    let otras = dibujos(&parecida.ttf, parecida.escala)?;
     let mut letras: Vec<(char, BezPath, f64)> = Vec::new();
     for codigo in 0x20u8..=0xFF {
         let Some(c) = winansi(codigo) else { continue };
@@ -151,7 +151,7 @@ pub fn completar(nombre: &str, propias: &Contornos, muestra: &Muestra, parecida:
     }
     let nombre: String = nombre.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '-').take(50).chain("-PE".chars()).collect();
     let (ascendente, descendente) = (parecida.ascendente * parecida.escala, parecida.descendente * parecida.escala);
-    let ttf = montar(&nombre, &letras, ascendente, descendente)?;
+    let ttf = montar(&nombre, &nombre, &letras, ascendente, descendente)?;
     let anchos = (0x20u8..=0xFF).map(|k| letras.iter().find(|l| l.0 == dibujado(k)).map_or(0.0, |l| l.2)).collect();
     let caja = letras.iter().filter(|l| !l.1.is_empty()).map(|l| l.1.bounding_box()).reduce(|a, b| a.union(b))?;
     Some(Completa {
@@ -182,8 +182,8 @@ fn fiable(c: char, p: &BezPath, muestra: &Muestra) -> bool {
     }
 }
 
-/// Las letras de la fuente parecida, ya a su tamaño.
-fn dibujos(f: &Completa) -> Option<Contornos> {
+/// Las letras de una fuente, en milésimas por `escala`.
+fn dibujos(ttf: &[u8], escala: f64) -> Option<Contornos> {
     struct Pluma(BezPath);
     impl OutlinePen for Pluma {
         fn move_to(&mut self, x: f32, y: f32) {
@@ -202,9 +202,9 @@ fn dibujos(f: &Completa) -> Option<Contornos> {
             self.0.close_path();
         }
     }
-    let fuente = FontRef::new(&f.ttf).ok()?;
+    let fuente = FontRef::new(ttf).ok()?;
     let (mapa, todas) = (fuente.charmap(), fuente.outline_glyphs());
-    let k = 1000.0 / f.unidades * f.escala;
+    let k = 1000.0 / fuente.metrics(Size::unscaled(), LocationRef::default()).units_per_em as f64 * escala;
     let leer = |c: char| {
         let mut p = Pluma(BezPath::new());
         todas.get(mapa.map(c)?)?.draw(DrawSettings::unhinted(Size::unscaled(), LocationRef::default()), &mut p).ok()?;
@@ -239,6 +239,85 @@ fn con_acento(c: char, suyas: &Contornos, muestra: &Muestra, otras: &Contornos) 
     Some((propia.into_iter().chain(mueve * encima).collect(), ancho))
 }
 
+/// Lo que se le hace a una fuente para tener otra.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Variante {
+    /// La fuente de partida ya tiene una raya debajo de cada letra, y hay que quitársela.
+    pub sin_raya: bool,
+    pub negrita: bool,
+    pub cursiva: bool,
+    /// Con una raya debajo. Los números son lo que se suma a cada letra y a cada espacio, para que no queden huecos.
+    pub raya: Option<(f64, f64)>,
+}
+
+/// Lo que se engorda cada trazo al imitar la negrita, en milésimas: la mitad por cada lado.
+const ENGORDAR: f64 = 40.0;
+/// La tangente de la inclinación al imitar la cursiva: 12 grados.
+const INCLINAR: f64 = 0.2126;
+/// Principio y final de la raya, por debajo de la línea.
+const RAYA: (f64, f64) = (-150.0, -95.0);
+/// Lo que la raya de una letra se mete en la siguiente. Los lectores redondean a píxeles la posición de cada letra: sin
+/// esto, se verían cortes.
+const SOLAPE: f64 = 30.0;
+
+/// Una fuente nueva a partir de otra: su nombre PostScript y el que se enseña. Los anchos son los de los códigos 32 a 255. La raya va dentro de cada letra porque
+/// los campos de un PDF no admiten subrayado: dibujada aparte, desaparecería al editarlos.
+pub fn variar(nombre: &str, completo: &str, base: &Completa, v: Variante) -> Option<Completa> {
+    let dibujos = dibujos(&base.ttf, 1.0)?;
+    let mas = if v.negrita && !base.fija { ENGORDAR / 2.0 } else { 0.0 };
+    let mut letras = Vec::new();
+    for codigo in 0x20u8..=0xFF {
+        let (Some(c), ancho) = (winansi(codigo), base.anchos[codigo as usize - 0x20]) else { continue };
+        if ancho <= 0.0 {
+            continue;
+        }
+        let mut p = dibujos.get(&c).cloned().unwrap_or_default();
+        if v.sin_raya {
+            p = trazos(&p).into_iter().skip(1).flat_map(|t| t.into_iter()).collect();
+        }
+        if v.negrita {
+            p = Affine::translate((mas / 2.0, 0.0)) * engordar(&p);
+        }
+        if v.cursiva {
+            p = Affine::skew(INCLINAR, 0.0) * p;
+        }
+        let ancho = ancho + mas;
+        if let Some((letra, espacio)) = v.raya {
+            let fin = ancho + if c.is_whitespace() { espacio } else { letra } + SOLAPE;
+            let raya = Rect::new(-SOLAPE, RAYA.0, fin.max(0.0), RAYA.1).to_path(0.1);
+            // La raya, la primera: así se sabe cuál es. Y girada como la letra, para que no se resten donde se cruzan
+            let raya = if p.area() * raya.area() < 0.0 { raya.reverse_subpaths() } else { raya };
+            p = raya.into_iter().chain(p).collect();
+        }
+        letras.push((c, p, ancho));
+    }
+    let caja = letras.iter().filter(|l| !l.1.is_empty()).map(|l| l.1.bounding_box()).reduce(|a, b| a.union(b))?;
+    Some(Completa {
+        ttf: montar(nombre, completo, &letras, base.ascendente, base.descendente)?,
+        nombre: nombre.into(),
+        anchos: (0x20u8..=0xFF).map(|k| letras.iter().find(|l| l.0 == dibujado(k)).map_or(0.0, |l| l.2)).collect(),
+        altos: Vec::new(),
+        ancho_caja: (caja.x0, caja.x1),
+        unidades: UNIDADES,
+        escala: 1.0,
+        negrita: base.negrita || v.negrita,
+        cursiva: base.cursiva || v.cursiva,
+        ..*base
+    })
+}
+
+/// El dibujo con el borde más grueso.
+fn engordar(p: &BezPath) -> BezPath {
+    let sentido = p.area();
+    let mut sal = p.clone();
+    for t in trazos(p) {
+        let borde = kurbo::stroke(t, &kurbo::Stroke::new(ENGORDAR).with_join(kurbo::Join::Miter), &kurbo::StrokeOpts::default(), 0.5);
+        // En el mismo sentido que la letra: si no, en vez de sumarse se restarían
+        sal.extend(if borde.area() * sentido < 0.0 { borde.reverse_subpaths() } else { borde });
+    }
+    sal
+}
+
 /// Cada trazo cerrado por separado.
 fn trazos(p: &BezPath) -> Vec<BezPath> {
     let mut v: Vec<BezPath> = Vec::new();
@@ -254,7 +333,7 @@ fn trazos(p: &BezPath) -> Vec<BezPath> {
 }
 
 /// Escribe un archivo TrueType con esas letras: carácter, dibujo y ancho, en milésimas.
-fn montar(nombre: &str, letras: &[(char, BezPath, f64)], ascendente: f64, descendente: f64) -> Option<Vec<u8>> {
+fn montar(nombre: &str, completo: &str, letras: &[(char, BezPath, f64)], ascendente: f64, descendente: f64) -> Option<Vec<u8>> {
     let k = UNIDADES / 1000.0;
     let entero = |v: f64| (v * k).round().clamp(-32000.0, 32000.0) as i16;
     let (mut puntos, mut contornos) = (0, 0);
@@ -321,7 +400,7 @@ fn montar(nombre: &str, letras: &[(char, BezPath, f64)], ascendente: f64, descen
         max_component_elements: Some(0),
         max_component_depth: Some(0),
     };
-    let textos = [(NameId::FAMILY_NAME, nombre), (NameId::SUBFAMILY_NAME, "Regular"), (NameId::FULL_NAME, nombre), (NameId::POSTSCRIPT_NAME, nombre)];
+    let textos = [(NameId::FAMILY_NAME, nombre), (NameId::SUBFAMILY_NAME, "Regular"), (NameId::FULL_NAME, completo), (NameId::POSTSCRIPT_NAME, nombre)];
     let nombres = name::Name::new(textos.into_iter().map(|(id, t)| name::NameRecord::new(3, 1, 0x409, id, t.to_string().into())).collect());
     let post = Post { version: Version16Dot16::VERSION_3_0, ..Default::default() };
     let mut f = FontBuilder::new();
@@ -358,11 +437,54 @@ mod tests {
 
     #[test]
     fn la_fuente_montada_se_puede_leer() {
-        let ttf = montar("Inventada-PE", &[(' ', BezPath::new(), 250.0), ('a', cuadro(50.0, 0.0, 400.0), 500.0)], 900.0, -200.0).unwrap();
+        let ttf = montar("Inventada-PE", "Inventada", &[(' ', BezPath::new(), 250.0), ('a', cuadro(50.0, 0.0, 400.0), 500.0)], 900.0, -200.0).unwrap();
         let f = FontRef::new(&ttf).unwrap();
         let g = f.charmap().map('a').unwrap();
         assert_eq!(f.glyph_metrics(Size::unscaled(), LocationRef::default()).advance_width(g), Some(1000.0));
         assert!(f.charmap().map('b').is_none());
+    }
+
+    #[test]
+    fn negrita_cursiva_y_raya() {
+        // Una «o» cuadrada: el hueco va al revés que el borde
+        let mut o = cuadro(50.0, 0.0, 400.0);
+        o.extend(cuadro(150.0, 100.0, 200.0).reverse_subpaths());
+        let gorda = engordar(&o);
+        assert_eq!(gorda.bounding_box(), Rect::new(30.0, -20.0, 470.0, 420.0));
+        // El trazo es más grueso por fuera y por dentro, y el hueco sigue siendo un hueco
+        for (x, y, dentro) in [(35.0, 200.0, true), (100.0, 200.0, true), (165.0, 200.0, true), (250.0, 200.0, false), (20.0, 200.0, false)] {
+            assert_eq!(gorda.winding(Point::new(x, y)) != 0, dentro, "{x}");
+        }
+
+        let letras = [(' ', BezPath::new(), 250.0), ('o', o, 500.0)];
+        let anchos: Vec<f64> = (0x20..=0xFFu32).map(|c| if c == 0x20 { 250.0 } else if c == 0x6F { 500.0 } else { 0.0 }).collect();
+        let base = Completa {
+            ttf: montar("Inventada", "Inventada", &letras, 900.0, -200.0).unwrap(),
+            nombre: "Inventada".into(),
+            anchos,
+            altos: vec![],
+            escala: 1.0,
+            ascendente: 900.0,
+            descendente: -200.0,
+            ancho_caja: (0.0, 500.0),
+            unidades: UNIDADES,
+            fija: false,
+            serifa: false,
+            cursiva: false,
+            negrita: false,
+            misma: true,
+            completada: false,
+        };
+        let rayada = variar("Inventada-PES", "Inventada", &base, Variante { raya: Some((10.0, 100.0)), ..Variante::default() }).unwrap();
+        let d = dibujos(&rayada.ttf, 1.0).unwrap();
+        // La raya del espacio llega hasta la letra siguiente
+        assert_eq!((d[&' '].bounding_box(), rayada.anchos[0]), (Rect::new(-30.0, -150.0, 380.0, -95.0), 250.0));
+        assert_eq!((trazos(&d[&'o']).len(), d[&'o'].bounding_box().x1), (3, 540.0));
+        // Y se puede quitar
+        let lisa = variar("Inventada", "Inventada", &rayada, Variante { sin_raya: true, ..Variante::default() }).unwrap();
+        assert_eq!(dibujos(&lisa.ttf, 1.0).unwrap()[&'o'].bounding_box(), Rect::new(50.0, 0.0, 450.0, 400.0));
+        let otra = variar("Inventada-PENC", "Inventada", &base, Variante { negrita: true, cursiva: true, ..Variante::default() }).unwrap();
+        assert!(otra.negrita && otra.cursiva && otra.anchos['o' as usize - 0x20] == 520.0);
     }
 
     #[test]

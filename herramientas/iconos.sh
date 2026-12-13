@@ -25,6 +25,12 @@ iconos=(
     "a_la_derecha|text_align_right"
     "justificar|text_align_justify"
     "cuerpo|text_font_size"
+    "negrita|text_bold"
+    "cursiva|text_italic"
+    "subrayado|text_underline"
+    "color|text_color"
+    "fondo|color_fill"
+    "mayusculas|text_change_case"
     "separacion|arrow_autofit_width"
 )
 

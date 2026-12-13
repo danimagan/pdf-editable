@@ -1,7 +1,7 @@
 //! Pruebas con los documentos inventados de tests/corpus. Necesitan PDFium (herramientas/recursos.sh).
 
 use lopdf::{Document, LoadOptions, Object};
-use nucleo::{Alineacion, Aspecto, Cambio, Catalogo, Editor, Error, Limite, Limites, Opciones, Pagina, analizar, cargar_pdfium, convertir};
+use nucleo::{Alineacion, Aspecto, Cambio, Catalogo, Editor, Error, Letra, Limite, Limites, Opciones, Pagina, analizar, cargar_pdfium, convertir};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -253,6 +253,49 @@ fn aspectos(pdfium: &nucleo::Pdfium, catalogo: &Catalogo, pdf: &[u8]) {
     assert!((separado.1 - normal.1 - 11.0 * 0.1 * suelto.cuerpo).abs() < 0.6, "{normal:?} → {separado:?}");
     let grande = medir(&e, Some(poner(&e, Aspecto { cuerpo: suelto.cuerpo * 2.0, ..suelto.clone() })));
     assert!(((grande.1 - grande.0) / (normal.1 - normal.0) - 2.0).abs() < 0.05 && (grande.2 - normal.2).abs() < 0.6, "{normal:?} → {grande:?}");
+
+    // Negrita, cursiva y subrayado: la auténtica si está en el equipo; si no, imitada
+    let (letra, sin) = (suelto.letra.clone(), Catalogo::default());
+    assert!(e.variante(catalogo, &letra, true, true, false).is_some_and(|l| !l.contains("-PE")), "el equipo tiene la negrita cursiva");
+    let tinta = |e: &Editor, letra: String| {
+        let c = poner(e, Aspecto { letra, ..suelto.clone() });
+        let solo = e.campos.iter().filter(|o| o.id != id).map(|o| (o.id, Cambio::borrar())).chain([(id, c)]).collect();
+        let im = e.dibujar(pdfium, &solo, p.pagina, ESCALA).unwrap();
+        let z = p.zona.map(|v| (v * ESCALA as f64) as u32);
+        (z[1]..z[3]).map(|y| (z[0]..z[2]).map(|x| 255 - im.get_pixel(x, y)[1] as usize).sum::<usize>()).collect::<Vec<_>>()
+    };
+    let mut solo_pdf = Editor::abrir(pdf, None).unwrap();
+    // De esta, el contrato solo trae la normal
+    let familia = |c: &str| c.chars().take(12).collect::<String>();
+    let sola = |l: &&Letra| !l.negrita && !solo_pdf.letras().iter().any(|o| o.negrita && familia(&o.clave) == familia(&l.clave));
+    let letra = solo_pdf.letras().iter().find(sola).expect("una tipografía sin negrita").clave.clone();
+    let lisa: usize = tinta(&solo_pdf, letra.clone()).iter().sum();
+    let gorda = solo_pdf.variante(&sin, &letra, true, false, false).unwrap();
+    let raya = solo_pdf.variante(&sin, &letra, false, false, true).unwrap();
+    let todo = solo_pdf.variante(&sin, &raya, true, true, true).unwrap();
+    assert!(raya.ends_with("-PES") && todo.ends_with("S"), "{gorda} {raya} {todo}");
+    let t: usize = tinta(&solo_pdf, gorda).iter().sum();
+    assert!(t > lisa * 110 / 100 && t < lisa * 2, "{lisa} → {t}");
+    // La raya ocupa todo el texto, espacios incluidos, sin cortes
+    let filas = tinta(&solo_pdf, raya.clone());
+    let largo = ((normal.1 - normal.0) * ESCALA as f64) as usize;
+    assert!(*filas.iter().max().unwrap() > largo * 240, "{filas:?} {largo}");
+    // Y vuelve a la de partida
+    assert_eq!(solo_pdf.variante(&sin, &todo, false, false, false).as_deref(), Some(letra.as_str()));
+
+    // Guardado: se sigue sabiendo qué lleva y se puede quitar, aunque la original ya no la use nadie
+    let adornado = Aspecto { letra: todo.clone(), separacion: 0.0, color: [200, 0, 30], fondo: Some([255, 240, 0]), ..suelto.clone() };
+    let c = poner(&solo_pdf, adornado.clone());
+    let todos = solo_pdf.campos.iter().filter(|o| o.id != id).map(|o| (o.id, Cambio::borrar())).chain([(id, c)]).collect();
+    let mut f = Editor::abrir(&solo_pdf.guardar(&todos).unwrap(), None).unwrap();
+    assert_eq!(f.campos[0].aspecto, Aspecto { justificado_a: None, ..adornado });
+    let regular = Letra::clone(solo_pdf.letras().iter().find(|l| l.clave == letra).unwrap());
+    let l = f.letras().iter().find(|l| l.clave == todo).unwrap();
+    assert_eq!((l.nombre.as_str(), l.negrita, l.cursiva, l.subrayada), (regular.nombre.as_str(), true, true, true));
+    assert_eq!(f.variante(&sin, &todo, false, false, false).as_deref(), Some(letra.as_str()));
+    let im = f.dibujar(pdfium, &BTreeMap::new(), p.pagina, 1.0).unwrap();
+    let z = f.campos[0].zona;
+    assert_eq!(im.get_pixel(z[2] as u32 - 4, z[1] as u32 + 4).0, [255, 240, 0]);
 
     // Otra tipografía: del equipo, que se incrusta solo si se usa. Lo que no sabe dibujar se quita
     let nueva = catalogo.elegibles().iter().find(|f| !e.letras().iter().any(|l| l.clave == f.clave)).unwrap().clave.clone();

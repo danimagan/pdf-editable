@@ -1,11 +1,11 @@
 //! La ventana «Ajustar campos»: lo que pasa al pulsar cada cosa. Los cambios se guardan aparte y el PDF no se toca
 //! hasta «Guardar».
 
-use crate::{AspectoVista, Aviso, CampoVista, LetraVista, VentanaEditor, Zona};
-use nucleo::{Alineacion, Aspecto, Cambio, Cambios, Catalogo, Editor, Error, LADO_MINIMO, Pdfium, Puesto};
+use crate::{AspectoVista, Aviso, CampoVista, LetraVista, Tinte, VentanaEditor, Zona};
+use nucleo::{Alineacion, Aspecto, Cambio, Cambios, Catalogo, Editor, Error, LADO_MINIMO, Letra, Pdfium, Puesto, Rgb};
 use slint::{CloseRequestResponse, ComponentHandle, Image, Model, ModelRc, Rgb8Pixel, SharedPixelBuffer, Timer, TimerMode, VecModel};
 use std::cell::RefCell;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -118,6 +118,10 @@ pub fn preparar(v: &VentanaEditor) -> Control {
         separar(a, v)
     }));
     conectar!(on_alinear, |c, i| c.alinear(i));
+    conectar!(on_adornar, |c, i| c.adornar(i));
+    conectar!(on_poner_color, |c, t| c.poner_color(&t, |a, v| Aspecto { color: v.unwrap_or(a.color), ..a }));
+    conectar!(on_poner_fondo, |c, t| c.poner_color(&t, |a, v| Aspecto { fondo: v, ..a }));
+    conectar!(on_cambiar_caja, |c, i| c.retocar(|a| Aspecto { texto: en_caja(&a.texto, i), ..a }));
     conectar!(on_dar_clave, |c, t| c.dar_clave(&t));
     conectar!(on_seguir, |c, guardar| c.seguir(guardar));
     let al_cerrar = control.clone();
@@ -147,6 +151,46 @@ fn cifra(v: f64) -> String {
     let t = format!("{v:.2}");
     let t = t.trim_end_matches('0').trim_end_matches('.').replace('.', ",");
     if t == "-0" { "0".into() } else { t }
+}
+
+fn codigo(c: Rgb) -> String {
+    format!("#{:02X}{:02X}{:02X}", c[0], c[1], c[2])
+}
+
+/// `#1F5FA8`, con almohadilla o sin ella, o la forma corta `#18A`.
+fn leer_color(t: &str) -> Option<Rgb> {
+    let t = t.trim().trim_start_matches('#');
+    if !t.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let en = |i: usize, n: usize| u8::from_str_radix(&t[i * n..(i + 1) * n].repeat(3 - n), 16).ok();
+    let n = match t.len() {
+        3 => 1,
+        6 => 2,
+        _ => return None,
+    };
+    Some([en(0, n)?, en(1, n)?, en(2, n)?])
+}
+
+/// Mayúsculas (0), minúsculas (1), solo la primera letra en mayúscula (2) o la de cada palabra (3).
+fn en_caja(t: &str, i: i32) -> String {
+    if i == 0 {
+        return t.to_uppercase();
+    }
+    let mut toca = i >= 2;
+    let mut sal = String::new();
+    for c in t.to_lowercase().chars() {
+        if c.is_whitespace() && i == 3 {
+            toca = true;
+        }
+        if toca && c.is_alphanumeric() {
+            sal.extend(c.to_uppercase());
+            toca = false;
+        } else {
+            sal.push(c);
+        }
+    }
+    sal
 }
 
 /// Las carpetas de fuentes de Windows. En desarrollo se puede añadir otra con `PDF_EDITABLE_FUENTES`.
@@ -226,6 +270,7 @@ impl Control {
                 let s = Sesion { editor, ruta, cambios: vacio(), guardado: vacio(), deshacer: vec![], rehacer: vec![], pagina: 0, escala: 1.0, a_la_vista: vec![], elegidos: BTreeSet::new(), principal: None, escribiendo: None };
                 self.estado.borrow_mut().sesion = Some(s);
                 self.elegir(BTreeSet::new(), None);
+                self.ensenar_colores();
                 self.zoom(0);
             }
         }
@@ -330,13 +375,24 @@ impl Control {
             let primero = todos.first().map(|a| f(a)).unwrap_or_default();
             if todos.iter().all(|a| f(a) == primero) { primero } else { String::new() }
         };
-        let nombre = |a: &Aspecto| s.editor.letras().iter().find(|l| l.clave == a.letra).map_or("Desconocida".into(), |l| l.nombre.clone());
+        let letra = |a: &Aspecto| s.editor.letras().iter().find(|l| l.clave == a.letra);
+        let nombre = |a: &Aspecto| letra(a).map_or("Desconocida".into(), |l| l.nombre.clone());
+        let todas = |f: &dyn Fn(&Letra) -> bool| !todos.is_empty() && todos.iter().all(|a| letra(a).is_some_and(f));
+        let tinte = |f: &dyn Fn(&Aspecto) -> Option<Rgb>| {
+            let primero = todos.first().and_then(|a| f(a)).filter(|c| todos.iter().all(|a| f(a) == Some(*c)));
+            primero.map_or(slint::Color::default(), |c| slint::Color::from_rgb_u8(c[0], c[1], c[2]))
+        };
         let alineacion = ALINEACIONES.iter().position(|x| !todos.is_empty() && todos.iter().all(|a| a.alineacion == *x));
         v.set_aspecto(AspectoVista {
             letra: comun(&nombre).into(),
             cuerpo: comun(&|a| cifra(a.cuerpo)).into(),
             separacion: comun(&|a| cifra(en_puntos(a))).into(),
             alineacion: alineacion.map_or(-1, |i| i as i32),
+            negrita: todas(&|l| l.negrita),
+            cursiva: todas(&|l| l.cursiva),
+            subrayado: todas(&|l| l.subrayada),
+            color: tinte(&|a| Some(a.color)),
+            fondo: tinte(&|a| a.fondo),
         });
         if con_texto {
             v.set_texto(if let [a] = todos[..] { a.texto.as_str().into() } else { "".into() });
@@ -450,37 +506,105 @@ impl Control {
         }
     }
 
+    /// Pone o quita la negrita (0), la cursiva (1) o el subrayado (2): se quita solo si la tienen todos los elegidos.
+    fn adornar(&self, cual: i32) {
+        let mut otras = BTreeMap::new();
+        let mut fallo = None;
+        self.con_estado(|s, catalogo| {
+            let usadas: BTreeSet<String> = s.suyos().map(|p| s.aspecto(p).letra.clone()).collect();
+            let letras: Vec<Letra> = s.editor.letras().iter().filter(|l| usadas.contains(&l.clave)).cloned().collect();
+            let lleva = |l: &Letra| [l.negrita, l.cursiva, l.subrayada];
+            let Some(i) = usize::try_from(cual).ok().filter(|i| *i < 3) else { return };
+            let poner = !letras.iter().all(|l| lleva(l)[i]);
+            for l in letras {
+                let mut v = lleva(&l);
+                v[i] = poner;
+                match s.editor.variante(catalogo, &l.clave, v[0], v[1], v[2]) {
+                    Some(nueva) => {
+                        otras.insert(l.clave, nueva);
+                    }
+                    None => fallo = Some(l.nombre),
+                }
+            }
+        });
+        self.retocar(|a| Aspecto { letra: otras.get(&a.letra).unwrap_or(&a.letra).clone(), ..a });
+        if let Some(nombre) = fallo {
+            self.decir(&format!("No está la versión normal de «{nombre}» ni en el documento ni en el equipo. Elige otra tipografía de la lista."), true);
+        }
+    }
+
+    /// Un color por su código; vacío, ninguno.
+    fn poner_color(&self, t: &str, como: impl Fn(Aspecto, Option<Rgb>) -> Aspecto) {
+        let c = leer_color(t);
+        if c.is_none() && !t.is_empty() {
+            return self.decir("Escribe el color con su código, por ejemplo #1F5FA8", true);
+        }
+        self.retocar(|a| como(a, c));
+        self.ensenar_colores();
+    }
+
+    /// Los colores que usa el documento, los más repetidos primero.
+    fn ensenar_colores(&self) {
+        let estado = self.estado.borrow();
+        let Some(s) = &estado.sesion else { return };
+        let mut veces: BTreeMap<Rgb, usize> = BTreeMap::new();
+        for a in s.editor.campos.iter().map(|p| s.aspecto(p)) {
+            for c in [Some(a.color), a.fondo].into_iter().flatten() {
+                *veces.entry(c).or_default() += 1;
+            }
+        }
+        let mut v: Vec<(Rgb, usize)> = veces.into_iter().collect();
+        v.sort_by_key(|(_, n)| std::cmp::Reverse(*n));
+        let v: Vec<Tinte> = v.into_iter().take(10).map(|(c, _)| Tinte { valor: slint::Color::from_rgb_u8(c[0], c[1], c[2]), codigo: codigo(c).into() }).collect();
+        self.ver().set_colores(ModelRc::from(Rc::new(VecModel::from(v))));
+    }
+
+    /// El documento abierto y las fuentes del equipo, que se leen la primera vez que hacen falta.
+    fn con_estado(&self, hacer: impl FnOnce(&mut Sesion, &Catalogo)) {
+        if let Estado { sesion: Some(s), catalogo, .. } = &mut *self.estado.borrow_mut() {
+            hacer(s, catalogo.get_or_insert_with(|| Catalogo::leer(&carpetas_de_fuentes())));
+        }
+    }
+
     /// Llena la lista de tipografías con las que contienen ese texto: primero las del documento.
     fn buscar_letra(&self, t: &str) {
         let t = t.to_lowercase();
-        let mut estado = self.estado.borrow_mut();
-        let Estado { sesion: Some(s), catalogo, .. } = &mut *estado else { return };
-        let catalogo = catalogo.get_or_insert_with(|| Catalogo::leer(&carpetas_de_fuentes()));
-        let letra = |clave: &str, nombre: &str| LetraVista { clave: clave.into(), nombre: nombre.into() };
-        let vale = |nombre: &str| nombre.to_lowercase().contains(&t);
-        let suyas = s.editor.letras();
-        let grupos = [
-            ("Del documento", suyas.iter().filter(|l| vale(&l.nombre)).map(|l| letra(&l.clave, &l.nombre)).collect::<Vec<_>>()),
-            ("Del equipo", catalogo.elegibles().iter().filter(|l| vale(&l.nombre) && !suyas.iter().any(|s| s.clave == l.clave)).map(|l| letra(&l.clave, &l.nombre)).collect()),
-        ];
-        let filas: Vec<LetraVista> = grupos.into_iter().filter(|(_, v)| !v.is_empty()).flat_map(|(titulo, v)| std::iter::once(letra("", titulo)).chain(v)).collect();
+        let mut filas: Vec<LetraVista> = Vec::new();
+        self.con_estado(|s, catalogo| {
+            let letra = |clave: &str, nombre: &str| LetraVista { clave: clave.into(), nombre: nombre.into() };
+            let vale = |nombre: &str| nombre.to_lowercase().contains(&t);
+            let suyas: Vec<&Letra> = s.editor.letras().iter().filter(|l| !l.derivada).collect();
+            let grupos = [
+                ("Del documento", suyas.iter().filter(|l| vale(&l.nombre)).map(|l| letra(&l.clave, &l.nombre)).collect::<Vec<_>>()),
+                ("Del equipo", catalogo.elegibles().iter().filter(|l| vale(&l.nombre) && !suyas.iter().any(|s| s.clave == l.clave)).map(|l| letra(&l.clave, &l.nombre)).collect()),
+            ];
+            filas = grupos.into_iter().filter(|(_, v)| !v.is_empty()).flat_map(|(titulo, v)| std::iter::once(letra("", titulo)).chain(v)).collect();
+        });
         self.ver().set_letras(ModelRc::from(Rc::new(VecModel::from(filas))));
     }
 
+    /// Cambia la tipografía. Lo que estaba subrayado lo sigue estando.
     fn poner_letra(&self, clave: &str) {
-        let mut faltan = Vec::new();
-        let sirve = match &mut *self.estado.borrow_mut() {
-            Estado { sesion: Some(s), catalogo, .. } => {
-                let sirve = s.editor.traer(catalogo.get_or_insert_default(), clave);
-                faltan.extend(s.suyos().flat_map(|p| s.editor.faltan(clave, &s.aspecto(p).texto)));
-                sirve
+        let (mut faltan, mut rayada, mut sirve) = (Vec::new(), None, false);
+        let mut rayadas = BTreeSet::new();
+        self.con_estado(|s, catalogo| {
+            sirve = s.editor.traer(catalogo, clave);
+            faltan.extend(s.suyos().flat_map(|p| s.editor.faltan(clave, &s.aspecto(p).texto)));
+            rayadas = s.editor.letras().iter().filter(|l| l.subrayada).map(|l| l.clave.clone()).collect();
+            let nueva = s.editor.letras().iter().find(|l| l.clave == clave).map(|l| (l.negrita, l.cursiva));
+            if let Some((n, c)) = nueva
+                && s.suyos().any(|p| rayadas.contains(&s.aspecto(p).letra))
+            {
+                rayada = s.editor.variante(catalogo, clave, n, c, true);
             }
-            _ => return,
-        };
+        });
         if !sirve {
             return self.decir("No se puede usar esa tipografía.", true);
         }
-        self.retocar(|a| Aspecto { letra: clave.into(), ..a });
+        self.retocar(|a| {
+            let letra = rayada.as_deref().filter(|_| rayadas.contains(&a.letra)).unwrap_or(clave).to_string();
+            Aspecto { letra, ..a }
+        });
         self.avisar_si_faltan(&faltan);
     }
 
@@ -594,5 +718,26 @@ impl Control {
     /// Qué archivo está abierto.
     pub fn ruta(&self) -> Option<PathBuf> {
         self.estado.borrow().sesion.as_ref().map(|s| Path::to_path_buf(&s.ruta))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mayusculas_y_minusculas() {
+        let t = "l’ACCIÓ de «prova» 2n PIS";
+        assert_eq!(en_caja(t, 0), "L’ACCIÓ DE «PROVA» 2N PIS");
+        assert_eq!(en_caja(t, 1), "l’acció de «prova» 2n pis");
+        assert_eq!(en_caja(t, 2), "L’acció de «prova» 2n pis");
+        assert_eq!(en_caja(t, 3), "L’acció De «Prova» 2n Pis");
+    }
+
+    #[test]
+    fn codigos_de_color() {
+        assert_eq!((leer_color("#1f5fa8"), leer_color("18A")), (Some([0x1F, 0x5F, 0xA8]), Some([0x11, 0x88, 0xAA])));
+        assert_eq!((leer_color("#12"), leer_color("rojo00"), leer_color("ñññ")), (None, None, None));
+        assert_eq!(codigo([31, 95, 168]), "#1F5FA8");
     }
 }

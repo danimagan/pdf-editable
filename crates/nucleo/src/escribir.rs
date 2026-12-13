@@ -1,6 +1,6 @@
 //! Crea los campos de formulario encima de la página, con el aspecto original hasta que se editan.
 
-use crate::aspecto::JUSTIFICADO;
+use crate::aspecto::{JUSTIFICADO, Letra};
 use crate::codigos::{Fuente, diccionario, lista};
 use crate::contenido::{Caja, Color, Estilo, Interpretado};
 use crate::lineas::{Leidas, Linea, desgirar, girar};
@@ -26,6 +26,8 @@ pub struct Incrustadas<'a> {
     por_nombre: HashMap<String, Incrustada>,
     /// Las mismas con otro espaciado: por recurso y lo que se suma a las letras y al espacio, en décimas de milésima.
     espaciadas: HashMap<(String, i64, i64), (String, ObjectId)>,
+    /// Las mismas con una raya debajo, para los enlaces: por recurso y espaciado.
+    rayadas: HashMap<(String, i64, i64), Option<(String, ObjectId)>>,
     /// Las fuentes que ya tienen un nombre especial, por su recurso.
     especiales: Vec<String>,
     recursos: Dictionary,
@@ -99,7 +101,7 @@ pub struct Campo {
 
 impl<'a> Incrustadas<'a> {
     pub fn new(letras: &'a Letras) -> Incrustadas<'a> {
-        Incrustadas { letras, hechas: HashMap::new(), por_nombre: HashMap::new(), espaciadas: HashMap::new(), especiales: Vec::new(), recursos: Dictionary::new() }
+        Incrustadas { letras, hechas: HashMap::new(), por_nombre: HashMap::new(), espaciadas: HashMap::new(), rayadas: HashMap::new(), especiales: Vec::new(), recursos: Dictionary::new() }
     }
 
     fn buscar(&mut self, doc: &mut Document, catalogo: &Catalogo, f: &Fuente) -> Option<Incrustada> {
@@ -145,6 +147,23 @@ impl<'a> Incrustadas<'a> {
         let v = (format!("{}_{}", letra.recurso, self.espaciadas.len() + 1), doc.add_object(f));
         self.recursos.set(v.0.clone(), v.1);
         self.espaciadas.insert(clave, v.clone());
+        v
+    }
+
+    /// La fuente con una raya debajo de cada letra y ese espaciado: así, los enlaces siguen subrayados al editarlos.
+    fn rayada(&mut self, doc: &mut Document, letra: &Incrustada, (letras, espacio): (f64, f64)) -> Option<(String, ObjectId)> {
+        let clave = (letra.recurso.clone(), (letras * 10.0).round() as i64, (espacio * 2.0).round() as i64);
+        if let Some(v) = self.rayadas.get(&clave) {
+            return v.clone();
+        }
+        // La de partida no hace falta en el documento: solo la que ya tiene el espaciado
+        let rayada = Letra::leer(doc, doc.get_dictionary(letra.fuente).ok()?).and_then(|l| l.derivar(&mut Document::new(), false, false, true));
+        let f = rayada.and_then(|l| l.con_espaciado(doc, clave.1 as f64 / 10.0, clave.2 as f64 / 2.0));
+        let v = f.map(|f| (format!("{}_S{}", letra.recurso, self.rayadas.len() + 1), doc.add_object(f)));
+        if let Some((nombre, id)) = &v {
+            self.recursos.set(nombre.clone(), *id);
+        }
+        self.rayadas.insert(clave, v.clone());
         v
     }
 
@@ -325,7 +344,8 @@ pub fn campos(
         let cuerpo = l.cuerpo * letra.escala;
         let (abajo, arriba) = (l.base + letra.descendente * cuerpo / 1000.0 - HUECO, l.base + letra.ascendente * cuerpo / 1000.0 + HUECO);
         let (suma, fin) = espaciado(p, leidas, l, &letra, cuerpo);
-        let (mut recurso, fuente) = fuentes.espaciada(doc, &letra, suma);
+        let rayada = l.subrayado.and_then(|_| fuentes.rayada(doc, &letra, suma));
+        let (mut recurso, fuente) = rayada.unwrap_or_else(|| fuentes.espaciada(doc, &letra, suma));
         let (izquierda, derecha) = if l.a_la_derecha { (l.limite, fin + MARGEN) } else { (l.inicio - MARGEN, l.limite.max(fin + MARGEN)) };
         let (ancho, alto) = (derecha - izquierda, arriba - abajo);
         let (a, b) = (desgirar((izquierda, abajo), l.giro), desgirar((derecha, arriba), l.giro));

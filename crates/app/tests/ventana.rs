@@ -18,6 +18,8 @@ impl Platform for SinPantalla {
 
 const ANCHO: u32 = 1000;
 const ALTO: u32 = 760;
+/// Dónde están los botones que abren un menú.
+const MENUS: [(f32, &str); 3] = [(699.0, "14-cajas"), (752.0, "15-color"), (792.0, "16-fondo")];
 
 struct Prueba {
     ventana: Rc<MinimalSoftwareWindow>,
@@ -255,7 +257,7 @@ fn aspecto(p: &Prueba, control: &editor::Control) {
     p.tecla(Key::Escape);
 
     // Tipografía: se busca, se pone y se guarda
-    p.raton((460.0, 79.0), (460.0, 79.0), true);
+    p.raton((100.0, 79.0), (100.0, 79.0), true);
     p.captura("11-lista");
     for c in "co".chars() {
         p.tecla(c);
@@ -266,9 +268,51 @@ fn aspecto(p: &Prueba, control: &editor::Control) {
     p.tecla(Key::Return);
     assert_eq!(p.v.get_aspecto().letra, letra.nombre);
     p.captura("12-letra");
+
+    // Negrita, cursiva y subrayado, con los atajos; se quitan igual
+    for (tecla, i) in [("b", 0), ("i", 1), ("u", 2)] {
+        p.con_control(tecla);
+        let a = p.v.get_aspecto();
+        assert_eq!([a.negrita, a.cursiva, a.subrayado], [true, i >= 1, i >= 2], "{tecla}: {}", p.v.get_mensaje());
+    }
+    p.con_control("b");
+    let a = p.v.get_aspecto();
+    assert_eq!([a.negrita, a.cursiva, a.subrayado], [false, true, true]);
+    p.con_control("i");
+    // La lista no enseña las fuentes hechas por la app
+    p.v.invoke_buscar_letra("".into());
+    assert!(p.v.get_letras().iter().all(|l| !l.clave.ends_with("-PES")));
+
+    // Colores: de la paleta, por su código y sin fondo
+    p.v.invoke_poner_color("#C00000".into());
+    p.v.invoke_poner_fondo("fff2cc".into());
+    let a = p.v.get_aspecto();
+    assert_eq!((a.color, a.fondo), (slint::Color::from_rgb_u8(0xC0, 0, 0), slint::Color::from_rgb_u8(0xFF, 0xF2, 0xCC)));
+    assert!(p.v.get_colores().iter().any(|c| c.codigo == "#C00000"));
+    p.v.invoke_poner_color("rojo".into());
+    assert!(p.v.get_mensaje_de_error());
+    p.captura("13-adornos");
+
+    // Mayúsculas y minúsculas
+    p.v.invoke_cambiar_caja(0);
+    assert_eq!(p.v.get_texto(), "EMPRESA INVENTADA, S. A.");
+    p.con_control("z");
+    let letra = p.v.get_aspecto();
+
     p.con_control("s");
     assert!(!p.v.get_modificado(), "{}", p.v.get_mensaje());
     control.abrir(control.ruta().unwrap());
     pulsar("Empresa Inventada, S. A.");
-    assert_eq!(p.v.get_aspecto().letra, letra.nombre);
+    assert_eq!(p.v.get_aspecto(), letra);
+    p.v.invoke_poner_fondo("".into());
+    assert_eq!(p.v.get_aspecto().fondo, slint::Color::default());
+
+    // Los menús se abren con el ratón y caben en la ventana
+    for (x, nombre) in MENUS {
+        p.raton((x, 79.0), (x, 79.0), true);
+        p.captura(nombre);
+        p.tecla(Key::Escape);
+        p.raton((700.0, 700.0), (700.0, 700.0), true);
+        pulsar("Empresa Inventada, S. A.");
+    }
 }
