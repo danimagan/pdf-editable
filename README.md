@@ -25,17 +25,21 @@ Aplicación para Windows que convertirá tus PDF en otros cuyo texto podrás **c
 1. **Suelta** en la ventana uno o varios PDF, o carpetas. También puedes elegirlos con los botones.
 2. **Revisa la lista:** dice qué se puede convertir y qué no.
 3. Pulsa **Convertir**. Puedes cancelar en cualquier momento.
-4. En el resumen, **Abrir** muestra el PDF editable y **Editar** lo abre en el editor de campos, donde se cambian el texto, la letra y los colores, y se mueven, estiran o borran los campos.
+4. En el resumen, un recuadro verde dice cuántos PDF se han guardado y en qué carpeta, con **Abrir carpeta**. Cada fila dice el nombre del archivo creado y, si están en varias carpetas, también la suya, con un botón para abrirla.
+5. **Abrir** muestra el PDF editable y **Editar** lo abre en el editor de campos, donde se cambian el texto, la letra y los colores, y se mueven, estiran o borran los campos.
+6. Para volver a ellos, pulsa **Ya convertidos** en Inicio: salen todos los convertidos desde que abriste la aplicación. La lista se vacía al cerrarla; los PDF siguen en su carpeta.
 
 | En la lista | Qué pasa |
 |---|---|
-| 🔑 Protegido con contraseña | Se convierte si la escribes en **Contraseña…**. No se guarda |
+| 🔑 Protegido con contraseña | Se convierte si la escribes en **Contraseña…**. Se prueba también en los demás protegidos de la lista, incluidos los que añadas después; si uno tiene otra, escríbela en el suyo. No se guarda: se olvida al terminar |
 | 📚 Más de 30 páginas | Se convierte si pulsas **Convertir igualmente** |
 | ✍️ Firmado digitalmente | Se convierte, pero la copia pierde la firma |
 | 📄 Ya tiene su editable | Se deja como está |
 | 🖼️ Escaneado o sin texto | No se convierte |
 
 En **Configuración** se cambian el límite de páginas, qué hacer con los enlaces, la contraseña y los editables que ya existen, si se incluyen las subcarpetas, el tema y el tamaño del texto, entre otras cosas.
+
+En **Configuración › Aplicación** se puede activar **«Hacer PDF editable» en el menú contextual**, que viene desactivado: al pulsar con el botón derecho uno o varios PDF, o una carpeta, se abre la aplicación con ellos en la lista. En Windows 11 está dentro de «Mostrar más opciones».
 
 ## 🚦 Estado
 
@@ -45,7 +49,7 @@ En **Configuración** se cambian el límite de páginas, qué hacer con los enla
 | Base: repositorio, pruebas y control de privacidad | ✅ Hecha |
 | PDF digitales | ⏳ En curso |
 | Tipografía | ⏳ En curso |
-| Aplicación con ventana: la conversión, la configuración y el editor están programados; falta probar la conversión a mano | ⏳ En curso |
+| Aplicación con ventana: la conversión, la configuración y el editor están programados, y la conversión, probada a mano; faltan el segundo plano, las actualizaciones y el icono | ⏳ En curso |
 | Seguridad: los PDF ya se abren en un proceso aislado; faltan las pruebas con PDF deformados y la auditoría | ⏳ En curso |
 | Publicación de la versión 1.0.0 | ⚪ Pendiente |
 | PDF escaneados | ⚪ Después de la 1.0.0 |
@@ -73,6 +77,8 @@ Un PDF puede venir manipulado para atacar al programa que lo abre. Por eso, tant
 - **Al convertir:** el editable sale sin JavaScript, adjuntos ni acciones peligrosas, como abrir programas.
 - **Al guardar desde el editor:** esa misma limpieza es opcional y viene apagada. Se activa en **Configuración**.
 - **Lo que deja en tu equipo:** la configuración (`%APPDATA%\PDF Editable\config.toml`), sin contraseñas ni nombres de documentos, y una carpeta que Windows reserva a ese proceso, la única donde puede escribir (`%LOCALAPPDATA%\Packages\dmgtools.pdf-editable.aislado`). Si usas la aplicación desde una carpeta de red o algunas memorias USB, también una copia de sus archivos en `%LOCALAPPDATA%\PDF Editable\aislado`.
+  - **Para abrir una sola ventana:** dos archivos pequeños en `%APPDATA%\PDF Editable`: `instancia`, que se borra al cerrar la aplicación, e `instancia.bloqueo`, vacío. Si la abres otra vez, la nueva le pasa sus PDF a la que ya estaba por una conexión dentro del propio equipo (`127.0.0.1`), protegida con una clave al azar.
+  - **Si activas el menú contextual:** sus entradas en el registro de tu usuario (`HKCU\Software\Classes`), sin permisos de administrador. Al desactivarlo, se quitan.
 
 > ⚠️ **Aviso**
 >
@@ -98,8 +104,10 @@ cargo run --release -p pdf-editable-app
 
 | Orden | Qué hace |
 |---|---|
-| `pdf-editable-app [<pdf \| carpeta>...]` | Abre la ventana, con esos PDF o carpetas ya en la lista |
+| `pdf-editable-app [<pdf \| carpeta>...]` | Abre la ventana, con esos PDF o carpetas ya en la lista. Si ya hay una abierta, van a ella |
 | `pdf-editable-app --editar [<pdf>]` | Abre solo el editor de campos |
+
+Los PDF que llegan así, o desde el menú contextual, mientras se convierten otros, esperan: al terminar, pulsa **Seguir con los que esperan** en el resumen.
 
 ## ▶️ Convertir desde la terminal
 
@@ -147,7 +155,7 @@ Con `--help` salen todas.
 | [write-fonts](https://github.com/googlefonts/fontations) y [kurbo](https://github.com/linebender/kurbo) | Completar las fuentes que el PDF trae recortadas |
 | [image](https://github.com/image-rs/image) | Comparar el dibujo del original y el del editable |
 | [getrandom](https://github.com/rust-random/getrandom) | Generar las claves de cifrado |
-| [windows-sys](https://github.com/microsoft/windows-rs) | Crear en Windows el proceso aislado, abrir archivos con su programa y leer el tamaño del texto |
+| [windows-sys](https://github.com/microsoft/windows-rs) | Crear en Windows el proceso aislado, abrir archivos con su programa, leer el tamaño del texto y poner el menú contextual |
 | [serde](https://github.com/serde-rs/serde) y [postcard](https://github.com/jamesmunns/postcard) | Pasar datos entre la aplicación y ese proceso |
 | [Slint](https://github.com/slint-ui/slint) | La ventana |
 | [rfd](https://github.com/PolyMeilex/rfd) | Elegir archivos y carpetas en la ventana |

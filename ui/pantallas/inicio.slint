@@ -9,7 +9,10 @@ export component PantallaInicio {
     in property <string> mensaje;
     callback elegir_pdf();
     callback elegir_carpeta();
+    /// Cuántos PDF se han convertido desde que se abrió la app.
+    in property <int> guardados;
     callback editar();
+    callback ver_guardados();
     callback configuracion();
 
     VerticalLayout {
@@ -97,6 +100,13 @@ export component PantallaInicio {
                 font_size: Estilo.letra_secundaria;
                 color: Estilo.error;
                 wrap: word_wrap;
+            }
+            if root.guardados > 0 : Button {
+                cross_axis_self_alignment: center;
+                icon: Iconos.correcto;
+                colorize_icon: true;
+                text: "Ya convertidos (" + root.guardados + ")";
+                clicked => { root.ver_guardados(); }
             }
             Button {
                 cross_axis_self_alignment: center;

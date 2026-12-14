@@ -9,16 +9,20 @@ use std::path::PathBuf;
 
 const CABECERA: &str = "# Configuración de «PDF Editable». Se guarda sola al cambiar algo en la app.\n";
 
-fn archivo() -> Option<PathBuf> {
+/// Donde se guarda la configuración.
+pub(crate) fn carpeta() -> Option<PathBuf> {
     #[cfg(windows)]
-    let carpeta = std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("PDF Editable"));
+    return std::env::var_os("APPDATA").map(|a| PathBuf::from(a).join("PDF Editable"));
     // Solo para desarrollar
     #[cfg(not(windows))]
-    let carpeta = std::env::var_os("XDG_CONFIG_HOME")
+    return std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
         .map(|c| c.join("pdf-editable"));
-    carpeta.map(|c| c.join("config.toml"))
+}
+
+fn archivo() -> Option<PathBuf> {
+    carpeta().map(|c| c.join("config.toml"))
 }
 
 pub fn de_fabrica() -> Ajustes {
@@ -32,6 +36,7 @@ pub fn de_fabrica() -> Ajustes {
         limpiar_al_guardar: false,
         tema: 0,
         tamano_texto: 0,
+        menu_contextual: false,
     }
 }
 
@@ -63,6 +68,7 @@ fn leer(texto: &str) -> Ajustes {
             "limpiar_al_guardar" => si_no(&mut a.limpiar_al_guardar),
             "tema" => numero(&mut a.tema, |n| (0..3).contains(&n)),
             "tamano_texto" => numero(&mut a.tamano_texto, |n| n == 0 || (80..=225).contains(&n)),
+            "menu_contextual" => si_no(&mut a.menu_contextual),
             _ => {}
         }
     }
@@ -70,11 +76,12 @@ fn leer(texto: &str) -> Ajustes {
 }
 
 fn escribir(a: &Ajustes) -> String {
-    let &Ajustes { max_paginas, enlaces_editables, mantener_clave, si_existe, subcarpetas, abrir_carpeta, limpiar_al_guardar, tema, tamano_texto } = a;
+    let &Ajustes { max_paginas, enlaces_editables, mantener_clave, si_existe, subcarpetas, abrir_carpeta, limpiar_al_guardar, tema, tamano_texto, menu_contextual } = a;
     format!(
         "{CABECERA}max_paginas = {max_paginas}\nenlaces_editables = {enlaces_editables}\nmantener_clave = {mantener_clave}\n\
          si_existe = {si_existe}\nsubcarpetas = {subcarpetas}\nabrir_carpeta = {abrir_carpeta}\n\
-         limpiar_al_guardar = {limpiar_al_guardar}\ntema = {tema}\ntamano_texto = {tamano_texto}\n"
+         limpiar_al_guardar = {limpiar_al_guardar}\ntema = {tema}\ntamano_texto = {tamano_texto}\n\
+         menu_contextual = {menu_contextual}\n"
     )
 }
 
@@ -107,6 +114,7 @@ mod tests {
             limpiar_al_guardar: true,
             tema: 2,
             tamano_texto: 135,
+            menu_contextual: true,
         };
         assert_eq!(leer(&escribir(&a)), a);
         assert_eq!(leer(&escribir(&de_fabrica())), de_fabrica());

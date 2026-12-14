@@ -56,6 +56,7 @@ iconos=(
     "subcarpetas|folder_multiple"
     "limpiar|broom"
     "tema|dark_theme"
+    "menu|cursor_click"
 )
 
 titulo() { local s="" w; for w in ${1//_/ }; do s+="${s:+ }${w^}"; done; printf '%s' "$s"; }

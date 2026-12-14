@@ -34,6 +34,17 @@ pub fn tamano_texto() -> i32 {
     if r == 0 { dato.clamp(100, 225) as i32 } else { 100 }
 }
 
+/// Windows solo deja ponerse delante al programa que se acaba de abrir: este le cede el turno a la ventana que ya hay.
+#[cfg(windows)]
+pub fn dejar_ponerse_delante() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{ASFW_ANY, AllowSetForegroundWindow};
+    // SAFETY: no recibe memoria nuestra
+    unsafe { AllowSetForegroundWindow(ASFW_ANY) };
+}
+
+#[cfg(not(windows))]
+pub fn dejar_ponerse_delante() {}
+
 #[cfg(not(windows))]
 pub fn abrir(que: &Path) {
     let _ = std::process::Command::new("xdg-open").arg(que).spawn();

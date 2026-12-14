@@ -4,6 +4,8 @@ slint::include_modules!();
 
 pub mod ajustes;
 pub mod editor;
+pub mod instancia;
+mod integracion;
 pub mod principal;
 mod sistema;
 mod trabajo;

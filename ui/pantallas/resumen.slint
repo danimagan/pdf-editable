@@ -1,13 +1,67 @@
-// Resumen: qué ha salido de cada PDF, con Editar y Abrir.
+// Lo que ha salido: el resumen al terminar y, desde Inicio, todo lo convertido desde que se abrió la app.
 
 import { Button, ListView } from "std-widgets.slint";
-import { BarraSuperior, Capa, Estilo, Iconos } from "../estilo.slint";
+import { BarraSuperior, BotonIcono, Capa, Estilo, Iconos } from "../estilo.slint";
 import { Archivo, Desplazar, Estado, FilaArchivo } from "../tipos.slint";
 
-export component PantallaResumen {
+/// Dónde se han guardado. Si están en varias carpetas, no lleva botón: cada fila tiene el suyo.
+component AvisoGuardados {
+    in property <string> texto;
+    in property <string> carpeta;
+    callback abrir_carpeta();
+    vertical_stretch: 0;
+    accessible_role: groupbox;
+    accessible_label: root.texto + " " + root.carpeta;
+
+    Rectangle {
+        background: Estilo.exito_fondo;
+        border_radius: Estilo.radio_capa;
+        border_width: 1px;
+        border_color: Estilo.borde_capa;
+        HorizontalLayout {
+            padding: 12px;
+            padding_left: 16px;
+            spacing: 14px;
+            Image {
+                cross_axis_self_alignment: center;
+                width: 20px;
+                source: Iconos.correcto;
+                colorize: Estilo.exito;
+            }
+            VerticalLayout {
+                alignment: center;
+                horizontal_stretch: 1;
+                spacing: 2px;
+                Text {
+                    text: root.texto;
+                    font_size: Estilo.letra_cuerpo;
+                    font_weight: Estilo.peso_fuerte;
+                    color: Estilo.en_exito_fondo;
+                    wrap: word_wrap;
+                }
+                if root.carpeta != "" : Text {
+                    text: root.carpeta;
+                    font_size: Estilo.letra_cuerpo;
+                    color: Estilo.en_exito_fondo;
+                    wrap: char_wrap;
+                }
+            }
+            if root.carpeta != "" : Button {
+                cross_axis_self_alignment: center;
+                icon: Iconos.abrir;
+                colorize_icon: true;
+                text: "Abrir carpeta";
+                clicked => { root.abrir_carpeta(); }
+            }
+        }
+    }
+}
+
+/// El aviso y la lista, con Editar y Abrir en cada PDF.
+component ListaGuardados {
     in property <[Archivo]> archivos;
-    in property <int> convertidos;
-    in property <bool> cancelado;
+    in property <string> aviso;
+    in property <string> carpeta;
     in property <int> paso_pagina;
     changed paso_pagina => {
         lista.content_y = Desplazar.pagina(lista.content_y, lista.visible_height, lista.content_height, root.paso_pagina > 0);
@@ -15,6 +69,66 @@ export component PantallaResumen {
     callback editar(int);
     callback abrir(int);
     callback abrir_carpeta();
+    callback abrir_su_carpeta(int);
+    vertical_stretch: 1;
+
+    VerticalLayout {
+        padding_left: Estilo.margen;
+        padding_right: Estilo.margen;
+        spacing: 12px;
+        if root.aviso != "" : AvisoGuardados {
+            texto: root.aviso;
+            carpeta: root.carpeta;
+            abrir_carpeta => { root.abrir_carpeta(); }
+        }
+        Capa {
+            vertical_stretch: 1;
+            lista := ListView {
+                for archivo[i] in root.archivos : FilaArchivo {
+                    archivo: archivo;
+                    ultima: i == root.archivos.length - 1;
+                    property <bool> hay: archivo.estado == Estado.convertido || archivo.estado == Estado.revisar || archivo.estado == Estado.ya_existe;
+                    if hay && root.aviso != "" && root.carpeta == "" : BotonIcono {
+                        cross_axis_self_alignment: center;
+                        icono: Iconos.abrir;
+                        etiqueta: "Abrir la carpeta de " + archivo.nombre;
+                        ayuda: "Abrir su carpeta";
+                        clicked => { root.abrir_su_carpeta(i); }
+                    }
+                    if hay : Button {
+                        cross_axis_self_alignment: center;
+                        icon: Iconos.editar;
+                        colorize_icon: true;
+                        text: "Editar";
+                        accessible_label: "Editar " + archivo.nombre;
+                        clicked => { root.editar(i); }
+                    }
+                    if hay : Button {
+                        cross_axis_self_alignment: center;
+                        icon: Iconos.abrir_fuera;
+                        colorize_icon: true;
+                        text: "Abrir";
+                        accessible_label: "Abrir " + archivo.nombre;
+                        clicked => { root.abrir(i); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component PantallaResumen {
+    in property <[Archivo]> archivos;
+    in property <int> convertidos;
+    in property <bool> cancelado;
+    in property <bool> esperan;
+    in property <string> aviso;
+    in property <string> carpeta;
+    in property <int> paso_pagina;
+    callback editar(int);
+    callback abrir(int);
+    callback abrir_carpeta();
+    callback abrir_su_carpeta(int);
     callback inicio();
     callback configuracion();
 
@@ -24,49 +138,28 @@ export component PantallaResumen {
             con_configuracion: true;
             configuracion => { root.configuracion(); }
         }
-        HorizontalLayout {
+        // Si han salido todos, ya lo dice el aviso
+        if root.convertidos != root.archivos.length : HorizontalLayout {
             vertical_stretch: 0;
             padding_left: Estilo.margen;
             padding_right: Estilo.margen;
             padding_bottom: 12px;
             Text {
-                text: root.archivos.length == 1
-                    ? (root.convertidos == 1 ? "PDF convertido. Está en la misma carpeta que el original." : "El PDF no se ha convertido.")
-                    : root.convertidos + " de " + root.archivos.length + " PDF convertidos. Están en la misma carpeta que los originales.";
+                text: root.archivos.length == 1 ? "El PDF no se ha convertido." : root.convertidos + " de " + root.archivos.length + " PDF convertidos.";
                 font_size: Estilo.letra_cuerpo;
                 color: Estilo.texto_secundario;
                 wrap: word_wrap;
             }
         }
-        HorizontalLayout {
-            padding_left: Estilo.margen;
-            padding_right: Estilo.margen;
-            vertical_stretch: 1;
-            Capa {
-                lista := ListView {
-                    for archivo[i] in root.archivos : FilaArchivo {
-                        archivo: archivo;
-                        ultima: i == root.archivos.length - 1;
-                        property <bool> hay: archivo.estado == Estado.convertido || archivo.estado == Estado.revisar || archivo.estado == Estado.ya_existe;
-                        if hay : Button {
-                            cross_axis_self_alignment: center;
-                            icon: Iconos.editar;
-                            colorize_icon: true;
-                            text: "Editar";
-                            accessible_label: "Editar " + archivo.nombre;
-                            clicked => { root.editar(i); }
-                        }
-                        if hay : Button {
-                            cross_axis_self_alignment: center;
-                            icon: Iconos.abrir_fuera;
-                            colorize_icon: true;
-                            text: "Abrir";
-                            accessible_label: "Abrir " + archivo.nombre;
-                            clicked => { root.abrir(i); }
-                        }
-                    }
-                }
-            }
+        ListaGuardados {
+            archivos: root.archivos;
+            aviso: root.aviso;
+            carpeta: root.carpeta;
+            paso_pagina: root.paso_pagina;
+            editar(i) => { root.editar(i); }
+            abrir(i) => { root.abrir(i); }
+            abrir_carpeta => { root.abrir_carpeta(); }
+            abrir_su_carpeta(i) => { root.abrir_su_carpeta(i); }
         }
         HorizontalLayout {
             padding_left: Estilo.margen;
@@ -75,18 +168,64 @@ export component PantallaResumen {
             padding_bottom: 16px;
             spacing: 8px;
             Rectangle { horizontal_stretch: 1; }
-            Button {
+            // Con el aviso, el botón está en él
+            if root.aviso == "" : Button {
                 icon: Iconos.abrir;
                 colorize_icon: true;
                 text: "Abrir carpeta";
                 clicked => { root.abrir_carpeta(); }
             }
             Button {
-                icon: Iconos.inicio;
+                icon: root.esperan ? Iconos.pdf : Iconos.inicio;
                 colorize_icon: true;
-                text: "Inicio";
+                text: root.esperan ? "Seguir con los que esperan" : "Inicio";
                 primary: true;
                 clicked => { root.inicio(); }
+            }
+        }
+    }
+}
+
+export component PantallaGuardados {
+    in property <[Archivo]> archivos;
+    in property <string> aviso;
+    in property <string> carpeta;
+    in property <int> paso_pagina;
+    callback editar(int);
+    callback abrir(int);
+    callback abrir_carpeta();
+    callback abrir_su_carpeta(int);
+    callback atras();
+    callback configuracion();
+
+    VerticalLayout {
+        BarraSuperior {
+            titulo: "Ya convertidos";
+            con_atras: true;
+            atras => { root.atras(); }
+            con_configuracion: true;
+            configuracion => { root.configuracion(); }
+        }
+        ListaGuardados {
+            archivos: root.archivos;
+            aviso: root.aviso;
+            carpeta: root.carpeta;
+            paso_pagina: root.paso_pagina;
+            editar(i) => { root.editar(i); }
+            abrir(i) => { root.abrir(i); }
+            abrir_carpeta => { root.abrir_carpeta(); }
+            abrir_su_carpeta(i) => { root.abrir_su_carpeta(i); }
+        }
+        HorizontalLayout {
+            padding_left: Estilo.margen;
+            padding_right: Estilo.margen;
+            padding_top: 12px;
+            padding_bottom: 16px;
+            Text {
+                text: "Esta lista se vacía al cerrar la aplicación. Los PDF siguen en su carpeta.";
+                font_size: Estilo.letra_secundaria;
+                color: Estilo.texto_secundario;
+                wrap: word_wrap;
             }
         }
     }

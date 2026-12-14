@@ -139,6 +139,10 @@ fn de_soltarlos_al_resumen() {
     }
     std::fs::write(pdfs.join("falso.pdf"), "MZ").unwrap();
     std::fs::rename(pdfs.join("rebut-ca.pdf"), sub.join("rebut-ca.pdf")).unwrap();
+    // Otros dos con la misma contraseña: uno está en la lista y el otro se añade después
+    std::fs::copy(pdfs.join("nomina-protegida-es.pdf"), sub.join("protegida-2-es.pdf")).unwrap();
+    let tarde = carpeta.join("protegida-3-es.pdf");
+    std::fs::copy(pdfs.join("nomina-protegida-es.pdf"), &tarde).unwrap();
 
     let ventanas = Ventanas::default();
     let (mandar, encargos) = channel();
@@ -160,9 +164,9 @@ fn de_soltarlos_al_resumen() {
 
     // Se añade la carpeta entera, y otra vez uno de los suyos: no se repite
     control.anadir(vec![pdfs.clone()]);
-    p.revisada(10);
+    p.revisada(11);
     control.anadir(vec![pdfs.join("nomina-es.pdf")]);
-    p.revisada(10);
+    p.revisada(11);
     assert_eq!((p.v.get_pantalla(), p.v.get_mensaje().as_str()), (Pantalla::Lista, ""));
     for (nombre, estado) in [
         ("nomina-es.pdf", Estado::Listo),
@@ -171,6 +175,7 @@ fn de_soltarlos_al_resumen() {
         ("rebut-javascript-ca.pdf", Estado::Listo),
         ("nomina-firmada-es.pdf", Estado::Firmado),
         ("nomina-protegida-es.pdf", Estado::Protegido),
+        ("protegida-2-es.pdf", Estado::Protegido),
         ("largo-31-paginas-es.pdf", Estado::Limite),
         ("contrato-escaneado-es.pdf", Estado::Escaneado),
         ("rebut-escanejat-ca.pdf", Estado::Escaneado),
@@ -185,7 +190,7 @@ fn de_soltarlos_al_resumen() {
     // La contraseña: una mala, dejarlo, y la buena
     let protegida = p.fila("nomina-protegida-es.pdf").0;
     p.v.invoke_pedir_clave(protegida);
-    assert!(!p.v.get_admite_soltar());
+    assert!(!p.v.get_admite_soltar() && p.v.get_clave_para_mas());
     p.captura(0, "c4-clave");
     for c in "otra".chars() {
         p.tecla(c);
@@ -194,17 +199,25 @@ fn de_soltarlos_al_resumen() {
     p.esperar("contraseña mala", Ventana::get_clave_mala);
     p.captura(0, "c5-clave-mala");
     p.tecla(Key::Escape);
-    assert_eq!((p.v.get_clave_de().as_str(), p.fila("nomina-protegida-es.pdf").1), ("", Estado::Protegido));
+    p.revisada(11);
+    assert_eq!((p.v.get_clave_de().as_str(), p.fila("nomina-protegida-es.pdf").1, p.fila("protegida-2-es.pdf").1), ("", Estado::Protegido, Estado::Protegido));
     p.v.invoke_pedir_clave(protegida);
     p.v.invoke_dar_clave("inventada".into());
     p.esperar("contraseña buena", |v| v.get_clave_de().is_empty());
     assert_eq!(p.fila("nomina-protegida-es.pdf").1, Estado::Listo);
+    // Vale para todos los que la comparten, también los que lleguen después
+    p.revisada(11);
+    assert_eq!(p.fila("protegida-2-es.pdf").1, Estado::Listo);
+    control.anadir(vec![tarde.clone()]);
+    p.revisada(12);
+    assert_eq!(p.fila("protegida-3-es.pdf").1, Estado::Listo);
+    p.v.invoke_quitar(p.fila("protegida-3-es.pdf").0);
 
     // El largo, porque se pide; uno que se quita; y uno que ya tiene su editable
     p.v.invoke_forzar(p.fila("largo-31-paginas-es.pdf").0);
     assert_eq!(p.fila("largo-31-paginas-es.pdf").1, Estado::Listo);
     p.v.invoke_quitar(p.fila("falso.pdf").0);
-    assert_eq!((p.v.get_archivos().row_count(), p.v.get_convertibles()), (9, 7));
+    assert_eq!((p.v.get_archivos().row_count(), p.v.get_convertibles()), (10, 8));
     std::fs::write(pdfs.join("nomina-es-editable.pdf"), "el de antes").unwrap();
 
     // La configuración, desde la lista y de vuelta: lo que cambia allí se ve aquí, y se guarda
@@ -216,32 +229,40 @@ fn de_soltarlos_al_resumen() {
     p.ajustar(|a| a.tema = 2);
     p.captura(0, "c8-configuracion-oscura");
     p.tecla(Key::Escape);
-    assert_eq!((p.v.get_pantalla(), p.fila("nomina-es.pdf").1, p.v.get_convertibles()), (Pantalla::Lista, Estado::YaExiste, 6));
+    assert_eq!((p.v.get_pantalla(), p.fila("nomina-es.pdf").1, p.v.get_convertibles()), (Pantalla::Lista, Estado::YaExiste, 7));
     assert!(pdf_editable_app::ajustes::cargar() == p.v.get_ajustes() && p.v.get_ajustes().tema == 2);
     p.captura(0, "c9-lista-oscura");
     p.ajustar(|a| (a.tema, a.tamano_texto) = (1, 150));
     p.captura(0, "c10-lista-grande");
     p.ajustar(|a| (a.si_existe, a.tamano_texto) = (2, 0));
-    assert_eq!(p.v.get_convertibles(), 7);
+    assert_eq!(p.v.get_convertibles(), 8);
 
     // Cancelar antes de que salga ninguno: la lista sigue igual
     p.v.invoke_convertir();
     p.v.invoke_cancelar();
     p.esperar("cancelar", |v| v.get_pantalla() != Pantalla::Convirtiendo);
-    assert_eq!((p.v.get_pantalla(), p.v.get_archivos().row_count(), p.v.get_convertibles()), (Pantalla::Lista, 9, 7));
+    assert_eq!((p.v.get_pantalla(), p.v.get_archivos().row_count(), p.v.get_convertibles()), (Pantalla::Lista, 10, 8));
 
     // Convertir, con el botón
     p.clic(ANCHO as f32 - 90.0, ALTO as f32 - 32.0);
-    assert_eq!((p.v.get_pantalla(), p.v.get_archivos().row_count()), (Pantalla::Convirtiendo, 7));
+    assert_eq!((p.v.get_pantalla(), p.v.get_archivos().row_count()), (Pantalla::Convirtiendo, 8));
     p.esperar("el segundo", |v| v.get_hechos() == 1);
+    // Lo que llega mientras tanto, desde el menú contextual, espera
+    control.anadir(vec![tarde.clone()]);
     p.captura(0, "c11-convirtiendo");
     p.esperar("el resumen", |v| v.get_pantalla() == Pantalla::Resumen);
+    assert!(p.v.get_esperan());
     p.captura(0, "c12-resumen");
-    assert_eq!((p.v.get_convertidos(), p.v.get_archivos().row_count()), (7, 9));
+    assert_eq!((p.v.get_convertidos(), p.v.get_archivos().row_count()), (8, 10));
+    // Dónde están: en dos carpetas, así que la dice cada fila
+    assert_eq!((p.v.get_aviso_guardados().as_str(), p.v.get_carpeta_guardados().as_str()), ("8 PDF guardados en 2 carpetas, cada uno junto a su original", ""));
+    let guardado = |nombre: &str| p.v.get_archivos().row_data(p.fila(nombre).0 as usize).unwrap().guardado;
+    assert_eq!(guardado("rebut-ca.pdf"), format!("Guardado como rebut-ca-editable.pdf\nen {}", sub.display()));
+    assert_eq!(guardado("contrato-escaneado-es.pdf"), "");
     let (_, estado, dicho) = p.fila("nomina-firmada-es.pdf");
     assert!(estado == Estado::Convertido && dicho.contains("sin la firma digital"), "{dicho}");
     assert!(p.fila("rebut-javascript-ca.pdf").2.contains("sin JavaScript"));
-    for n in ["contrato-es-editable", "nomina-es-editable (2)", "largo-31-paginas-es-editable", "nomina-protegida-es-editable", "sub/rebut-ca-editable"] {
+    for n in ["contrato-es-editable", "nomina-es-editable (2)", "largo-31-paginas-es-editable", "nomina-protegida-es-editable", "sub/protegida-2-es-editable", "sub/rebut-ca-editable"] {
         assert!(std::fs::read(pdfs.join(format!("{n}.pdf"))).unwrap().starts_with(b"%PDF-"), "{n}");
     }
     assert_eq!(std::fs::read(pdfs.join("nomina-es-editable.pdf")).unwrap(), b"el de antes");
@@ -260,9 +281,14 @@ fn de_soltarlos_al_resumen() {
     p.captura(1, "c14-editor-oscuro-y-grande");
     p.ajustar(|a| (a.tema, a.tamano_texto) = (0, 0));
 
-    // Desde el resumen, lo nuevo empieza otra lista; y si se cancela a medias, se cuenta lo que ha salido
-    control.anadir(vec![sub.clone(), pdfs.join("largo-31-paginas-es.pdf"), pdfs.join("contrato-es.pdf")]);
+    // Lo que esperaba va a otra lista; y si se cancela a medias, se cuenta lo que ha salido
+    p.v.invoke_vaciar();
+    p.revisada(1);
+    assert_eq!((p.v.get_pantalla(), p.v.get_esperan(), p.fila("protegida-3-es.pdf").1), (Pantalla::Lista, false, Estado::Protegido));
+    p.v.invoke_vaciar();
+    control.anadir(vec![sub.join("rebut-ca.pdf"), pdfs.join("largo-31-paginas-es.pdf"), pdfs.join("contrato-es.pdf")]);
     p.revisada(3);
+    assert_eq!(p.v.get_cuantos_guardados(), 8);
     p.v.invoke_forzar(1);
     p.v.invoke_convertir();
     p.esperar("el primero", |v| v.get_hechos() == 1);
@@ -275,6 +301,42 @@ fn de_soltarlos_al_resumen() {
 
     p.v.invoke_vaciar();
     assert_eq!((p.v.get_pantalla(), p.v.get_archivos().row_count()), (Pantalla::Inicio, 0));
+
+    // Desde Inicio se vuelve a todo lo convertido: las dos tandas, lo último primero, y dice si alguno ya no está
+    assert_eq!(p.v.get_cuantos_guardados(), 9);
+    p.captura(0, "c18-inicio-con-convertidos");
+    std::fs::remove_file(pdfs.join("contrato-es-editable.pdf")).unwrap();
+    p.v.invoke_ver_guardados();
+    p.captura(0, "c19-ya-convertidos");
+    let g = p.v.get_guardados();
+    let filas: Vec<_> = (0..g.row_count()).map(|i| g.row_data(i).unwrap()).collect();
+    assert_eq!((p.v.get_pantalla(), filas.len(), filas[0].guardado.contains("rebut-ca-editable (2).pdf")), (Pantalla::Guardados, 9, true));
+    let falta = filas.iter().find(|f| f.nombre == "contrato-es.pdf").unwrap();
+    assert_eq!((falta.estado, falta.detalle.as_str()), (Estado::Error, "Ya no está donde se guardó"));
+    // Editar abre el de esta lista, aunque la otra esté vacía
+    let nomina = filas.iter().position(|f| f.guardado.contains("nomina-es-editable (2).pdf")).unwrap();
+    p.v.invoke_editar(nomina as i32);
+    assert_eq!(control.en_el_editor(), std::slice::from_ref(&hecho));
+    p.ajustar(|a| (a.tema, a.tamano_texto) = (2, 150));
+    p.captura(0, "c20-ya-convertidos-oscuro-y-grande");
+    p.ajustar(|a| (a.tema, a.tamano_texto) = (0, 0));
+    p.tecla(Key::Escape);
+    assert_eq!(p.v.get_pantalla(), Pantalla::Inicio);
+
+    // Todos en la misma carpeta: se dice arriba, con su botón
+    control.anadir(vec![pdfs.join("contrato-es.pdf"), pdfs.join("nomina-es.pdf")]);
+    p.revisada(2);
+    p.v.invoke_convertir();
+    p.esperar("el resumen", |v| v.get_pantalla() == Pantalla::Resumen);
+    assert_eq!((p.v.get_aviso_guardados().as_str(), p.v.get_carpeta_guardados().as_str()), ("2 PDF guardados en esta carpeta:", pdfs.display().to_string().as_str()));
+    p.captura(0, "c21-resumen-una-carpeta");
+    // Desde el resumen, lo nuevo empieza otra lista, aunque se esté en Configuración
+    p.clic(ANCHO as f32 - 40.0, 42.0);
+    assert_eq!(p.v.get_pantalla(), Pantalla::Configuracion);
+    control.anadir(vec![tarde.clone()]);
+    p.revisada(1);
+    assert_eq!((p.v.get_pantalla(), p.v.get_cuantos_guardados()), (Pantalla::Lista, 10));
+    p.v.invoke_vaciar();
     p.v.set_arrastrando(true);
     p.captura(0, "c16-arrastrando");
     p.v.set_pantalla(Pantalla::Acerca);

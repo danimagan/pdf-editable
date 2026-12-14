@@ -2,7 +2,7 @@
 
 import { Estilo, Iconos } from "estilo.slint";
 
-export enum Pantalla { inicio, lista, convirtiendo, resumen, configuracion, acerca }
+export enum Pantalla { inicio, lista, convirtiendo, resumen, guardados, configuracion, acerca }
 
 export enum Estado {
     // En la lista previa
@@ -14,7 +14,8 @@ export enum Estado {
 }
 
 /// Una fila de la lista. Los textos los pone Rust.
-export struct Archivo { nombre: string, carpeta: string, estado: Estado, detalle: string }
+/// `guardado` dice cómo se llama el PDF editable, cuando ya está hecho.
+export struct Archivo { nombre: string, carpeta: string, estado: Estado, detalle: string, guardado: string }
 
 /// Los índices siguen el orden de cada lista desplegable.
 export struct Ajustes {
@@ -27,6 +28,7 @@ export struct Ajustes {
     limpiar_al_guardar: bool,
     tema: int,                 // 0 sistema · 1 claro · 2 oscuro
     tamano_texto: int,         // 0 el del sistema · si no, el porcentaje (80-225)
+    menu_contextual: bool,
 }
 
 export global Estados {
@@ -64,7 +66,7 @@ export component FilaArchivo {
     in property <bool> ultima;
     min_height: 60px;
     accessible_role: list_item;
-    accessible_label: root.archivo.nombre + ". " + root.archivo.detalle;
+    accessible_label: root.archivo.nombre + ". " + root.archivo.detalle + (root.archivo.guardado == "" ? "" : ". " + root.archivo.guardado);
     VerticalLayout {
         HorizontalLayout {
             padding_left: 16px;
@@ -96,6 +98,13 @@ export component FilaArchivo {
                     font_size: Estilo.letra_secundaria;
                     color: root.archivo.estado == Estado.error ? Estilo.error : Estilo.texto_secundario;
                     wrap: word_wrap;
+                }
+                if root.archivo.guardado != "" : Text {
+                    text: root.archivo.guardado;
+                    font_size: Estilo.letra_secundaria;
+                    color: Estilo.texto;
+                    // Las rutas no tienen espacios por donde partirse
+                    wrap: char_wrap;
                 }
             }
             @children

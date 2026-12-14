@@ -26,6 +26,8 @@ struct Entrada {
     real: PathBuf,
     /// La contraseña, ya comprobada. Se olvida al terminar.
     clave: Option<String>,
+    /// Cuántas de `Cola::claves` se han probado ya en él.
+    probadas: usize,
     /// Se convierte aunque pase del límite de páginas.
     forzar: bool,
     revisado: Option<Result<Analisis, Error>>,
@@ -45,7 +47,18 @@ struct Revision {
     tanda: u64,
     id: u64,
     ruta: PathBuf,
-    clave: Option<String>,
+    /// Las contraseñas que se prueban, por orden. Vacía, se abre sin ninguna.
+    claves: Vec<String>,
+    /// La ha escrito el usuario para este PDF, y la ventana espera la respuesta.
+    pedida: bool,
+}
+
+/// Un PDF editable que ha salido desde que se abrió la app. Solo está en memoria.
+struct Guardado {
+    origen: PathBuf,
+    destino: PathBuf,
+    estado: Estado,
+    detalle: String,
 }
 
 struct Encargo {
@@ -91,6 +104,10 @@ struct Cola {
     buscando: usize,
     /// De cuál se está pidiendo la contraseña.
     pidiendo: Option<u64>,
+    /// Las contraseñas que se han escrito: cada una se prueba en todos los protegidos. Se olvidan al terminar.
+    claves: Vec<String>,
+    /// Lo que ha llegado mientras se convertía.
+    esperan: Vec<PathBuf>,
 }
 
 impl Cola {
@@ -103,6 +120,9 @@ pub struct Trabajo {
     ventana: slint::Weak<Ventana>,
     cola: RefCell<Cola>,
     filas: Rc<VecModel<Archivo>>,
+    /// Lo convertido desde que se abrió la app, lo último primero.
+    guardados: RefCell<Vec<Guardado>>,
+    filas_guardados: Rc<VecModel<Archivo>>,
     revisiones: Sender<Revision>,
     conversiones: Sender<(Vec<Encargo>, Ajustes)>,
     /// Cambia al vaciar la lista: lo que quede por revisar de la anterior ya no interesa.
@@ -138,7 +158,9 @@ impl Trabajo {
         std::thread::spawn(move || convertir_todos(&encargos, &taller, &suya));
         let filas = Rc::new(VecModel::default());
         v.set_archivos(ModelRc::from(filas.clone()));
-        let t = Rc::new(Trabajo { ventana: v.as_weak(), cola: RefCell::default(), filas, revisiones, conversiones, tanda, parada });
+        let filas_guardados = Rc::new(VecModel::default());
+        v.set_guardados(ModelRc::from(filas_guardados.clone()));
+        let t = Rc::new(Trabajo { ventana: v.as_weak(), cola: RefCell::default(), filas, guardados: RefCell::default(), filas_guardados, revisiones, conversiones, tanda, parada });
         TRABAJO.set(Some(t.clone()));
         t
     }
@@ -147,13 +169,19 @@ impl Trabajo {
         self.ventana.unwrap()
     }
 
-    /// Añade PDF sueltos o carpetas. Si se está viendo el resumen, empieza otra lista.
+    /// Añade PDF sueltos o carpetas. Si ya se ha convertido la lista, empieza otra; si se está convirtiendo, esperan.
     pub fn anadir(&self, rutas: Vec<PathBuf>) {
         let v = self.ver();
-        if rutas.is_empty() || v.get_pantalla() == Pantalla::Convirtiendo {
+        if rutas.is_empty() {
             return;
         }
-        if v.get_pantalla() == Pantalla::Resumen {
+        if v.get_pantalla() == Pantalla::Convirtiendo {
+            self.cola.borrow_mut().esperan.extend(rutas);
+            return v.set_esperan(true);
+        }
+        // Se mira la lista, y no la pantalla, porque desde el resumen se puede estar en Configuración
+        let convertida = self.cola.borrow().entradas.iter().any(|e| e.hecho.is_some());
+        if convertida || v.get_pantalla() == Pantalla::Guardados {
             self.vaciar();
         }
         v.set_mensaje("".into());
@@ -183,8 +211,8 @@ impl Trabajo {
                 }
                 let id = c.siguiente;
                 c.siguiente += 1;
-                let _ = self.revisiones.send(Revision { tanda, id, ruta: ruta.clone(), clave: None });
-                c.entradas.push(Entrada { id, ruta, real, clave: None, forzar: false, revisado: None, hecho: None });
+                let _ = self.revisiones.send(Revision { tanda, id, ruta: ruta.clone(), claves: vec![], pedida: false });
+                c.entradas.push(Entrada { id, ruta, real, clave: None, probadas: 0, forzar: false, revisado: None, hecho: None });
             }
             if ninguno && c.entradas.is_empty() {
                 return v.set_mensaje("No hay ningún PDF en lo que has elegido.".into());
@@ -197,39 +225,70 @@ impl Trabajo {
         }
     }
 
-    fn revisado(&self, tanda: u64, id: u64, clave: Option<String>, hecho: Result<Analisis, Error>) {
+    /// `clave` es la última que se ha probado.
+    fn revisado(&self, tanda: u64, id: u64, clave: Option<String>, pedida: bool, hecho: Result<Analisis, Error>) {
         if tanda != self.tanda.load(Ordering::SeqCst) {
             return;
         }
         let v = self.ver();
         {
             let mut c = self.cola.borrow_mut();
-            if clave.is_some() {
+            if pedida {
                 if c.pidiendo != Some(id) {
                     return; // Se ha cancelado mientras se comprobaba
                 }
                 v.set_comprobando_clave(false);
-                if hecho == Err(Error::ClaveIncorrecta) {
-                    return v.set_clave_mala(true);
+                let mala = hecho == Err(Error::ClaveIncorrecta);
+                v.set_clave_mala(mala);
+                if !mala {
+                    c.pidiendo = None;
+                    v.set_clave_de("".into());
                 }
-                c.pidiendo = None;
-                v.set_clave_de("".into());
+                if let Some(t) = clave.as_ref().filter(|t| !c.claves.contains(t)) {
+                    c.claves.push(t.clone());
+                }
+                let todas = c.claves.len();
+                if let Some(e) = c.entrada(id) {
+                    e.probadas = todas;
+                }
             }
             let Some(e) = c.entrada(id) else { return };
-            (e.clave, e.revisado) = (clave, Some(hecho));
+            (e.clave, e.revisado) = match hecho {
+                Err(Error::ClaveIncorrecta) => (None, Some(Err(Error::Protegido))),
+                hecho => (clave, Some(hecho)),
+            };
         }
         self.ensenar(id);
+        self.probar_claves(tanda);
     }
 
-    /// Vuelve a empezar, sin nada en la lista.
+    /// Prueba en los PDF protegidos las contraseñas ya escritas que aún no se hayan probado en ellos.
+    fn probar_claves(&self, tanda: u64) {
+        let mut van = Vec::new();
+        {
+            let c = &mut *self.cola.borrow_mut();
+            let pidiendo = c.pidiendo;
+            for e in c.entradas.iter_mut().filter(|e| e.probadas < c.claves.len() && e.revisado == Some(Err(Error::Protegido)) && pidiendo != Some(e.id)) {
+                let claves = c.claves[e.probadas..].to_vec();
+                (e.probadas, e.revisado) = (c.claves.len(), None);
+                let _ = self.revisiones.send(Revision { tanda, id: e.id, ruta: e.ruta.clone(), claves, pedida: false });
+                van.push(e.id);
+            }
+        }
+        van.into_iter().for_each(|id| self.ensenar(id));
+    }
+
+    /// Vuelve a empezar, solo con lo que haya llegado mientras se convertía.
     pub fn vaciar(&self) {
         self.tanda.fetch_add(1, Ordering::SeqCst);
-        *self.cola.borrow_mut() = Cola::default();
+        let esperan = std::mem::take(&mut *self.cola.borrow_mut()).esperan;
         self.ensenar_todos();
         let v = self.ver();
         v.set_buscando(false);
         v.set_mensaje("".into());
+        v.set_esperan(false);
         v.set_pantalla(Pantalla::Inicio);
+        self.anadir(esperan);
     }
 
     /// Qué PDF es la fila `i`.
@@ -268,6 +327,8 @@ impl Trabajo {
             c.pidiendo = Some(id);
             v.set_clave_mala(false);
             v.set_comprobando_clave(false);
+            let mas = c.entradas.iter().any(|e| e.id != id && e.revisado == Some(Err(Error::Protegido)));
+            v.set_clave_para_mas(mas);
             v.set_clave_de(c.entrada(id).map(|e| nombre_de(&e.ruta)).unwrap_or_default().into());
         });
     }
@@ -277,12 +338,14 @@ impl Trabajo {
         let Some(id) = c.pidiendo else { return };
         let Some(ruta) = c.entrada(id).map(|e| e.ruta.clone()) else { return };
         self.ver().set_comprobando_clave(true);
-        let _ = self.revisiones.send(Revision { tanda: self.tanda.load(Ordering::SeqCst), id, ruta, clave: Some(clave.to_string()) });
+        let _ = self.revisiones.send(Revision { tanda: self.tanda.load(Ordering::SeqCst), id, ruta, claves: vec![clave.to_string()], pedida: true });
     }
 
     pub fn dejar_clave(&self) {
         self.cola.borrow_mut().pidiendo = None;
         self.ver().set_clave_de("".into());
+        // Las que se hayan escrito para otro mientras tanto
+        self.probar_claves(self.tanda.load(Ordering::SeqCst));
     }
 
     /// Convierte los que se pueden convertir, con la configuración de este momento.
@@ -346,6 +409,7 @@ impl Trabajo {
                 c.entradas.iter_mut().for_each(|e| e.hecho = None);
                 None
             } else {
+                c.claves.clear();
                 for e in &mut c.entradas {
                     e.clave = None;
                     if matches!(e.hecho, Some(Hecho::EnEspera)) {
@@ -356,22 +420,83 @@ impl Trabajo {
             }
         };
         self.ensenar_todos();
-        let Some(convertidos) = convertidos else { return v.set_pantalla(Pantalla::Lista) };
+        let Some(convertidos) = convertidos else {
+            v.set_pantalla(Pantalla::Lista);
+            v.set_esperan(false);
+            let esperan = std::mem::take(&mut self.cola.borrow_mut().esperan);
+            return self.anadir(esperan);
+        };
         v.set_convertidos(convertidos as i32);
         v.set_cancelado(cancelado);
+        self.apuntar_guardados();
+        let c = self.cola.borrow();
+        self.decir_donde(c.entradas.iter().filter(|e| matches!(e.hecho, Some(Hecho::Convertido(..)))).filter_map(destino).collect());
+        drop(c);
         v.set_pantalla(Pantalla::Resumen);
         if convertidos > 0 && !cancelado && v.get_ajustes().abrir_carpeta {
             self.abrir_carpeta();
         }
     }
 
-    /// El PDF editable de una fila del resumen.
+    /// Suma lo que acaba de salir a lo convertido desde que se abrió la app.
+    fn apuntar_guardados(&self) {
+        let mut g = self.guardados.borrow_mut();
+        for e in self.cola.borrow().entradas.iter().rev() {
+            let (destino, (estado, detalle)) = match &e.hecho {
+                Some(Hecho::Convertido(d, c)) => (d, resultado(c)),
+                // Si se convirtió antes, dice más lo de entonces
+                Some(Hecho::YaExistia(d)) if g.iter().any(|g| g.destino == *d) => continue,
+                Some(Hecho::YaExistia(d)) => (d, ya_existe()),
+                _ => continue,
+            };
+            g.retain(|g| g.destino != *destino);
+            g.insert(0, Guardado { origen: e.ruta.clone(), destino: destino.clone(), estado, detalle });
+        }
+        self.ver().set_cuantos_guardados(g.len() as i32);
+    }
+
+    /// Enseña todo lo convertido desde que se abrió la app.
+    pub fn ver_guardados(&self) {
+        let g = self.guardados.borrow();
+        let varias = carpetas(g.iter().map(|g| &g.destino)) > 1;
+        self.filas_guardados.set_vec(
+            g.iter()
+                .map(|g| {
+                    let (estado, detalle) = if g.destino.exists() { (g.estado, g.detalle.clone()) } else { (Estado::Error, "Ya no está donde se guardó".into()) };
+                    Archivo { guardado: guardado_como(&g.destino, varias).into(), ..sin_guardar(&g.origen, estado, detalle) }
+                })
+                .collect::<Vec<_>>(),
+        );
+        self.decir_donde(g.iter().map(|g| g.destino.clone()).collect());
+        self.ver().set_pantalla(Pantalla::Guardados);
+    }
+
+    /// El aviso de arriba: cuántos PDF se han guardado y dónde.
+    fn decir_donde(&self, destinos: Vec<PathBuf>) {
+        let (texto, carpeta) = donde(&destinos);
+        let v = self.ver();
+        v.set_aviso_guardados(texto.into());
+        v.set_carpeta_guardados(carpeta.into());
+    }
+
+    /// El PDF editable de una fila del resumen o de los ya convertidos.
     pub fn resultado(&self, i: i32) -> Option<PathBuf> {
+        if self.ver().get_pantalla() == Pantalla::Guardados {
+            return Some(self.guardados.borrow().get(usize::try_from(i).ok()?)?.destino.clone());
+        }
         let id = self.en_fila(i)?;
         destino(self.cola.borrow_mut().entrada(id)?)
     }
 
+    /// La carpeta de lo que se está viendo, con el primero seleccionado.
     pub fn abrir_carpeta(&self) {
+        if self.ver().get_pantalla() == Pantalla::Guardados {
+            let g = self.guardados.borrow();
+            if let Some(g) = g.iter().find(|g| g.destino.exists()).or(g.first()) {
+                crate::sistema::ensenar(&g.destino);
+            }
+            return;
+        }
         let c = self.cola.borrow();
         if let Some(r) = c.entradas.iter().find_map(destino).or_else(|| c.entradas.first().map(|e| e.ruta.clone())) {
             crate::sistema::ensenar(&r);
@@ -393,7 +518,8 @@ impl Trabajo {
     fn ensenar_solo(&self, vistas: Vec<u64>) {
         let a = self.ver().get_ajustes();
         let mut c = self.cola.borrow_mut();
-        self.filas.set_vec(vistas.iter().filter_map(|id| c.entradas.iter().find(|e| e.id == *id)).map(|e| fila(e, &a)).collect::<Vec<_>>());
+        let varias = carpetas(c.entradas.iter().filter_map(hecho_en)) > 1;
+        self.filas.set_vec(vistas.iter().filter_map(|id| c.entradas.iter().find(|e| e.id == *id)).map(|e| fila(e, &a, varias)).collect::<Vec<_>>());
         c.vistas = vistas;
         drop(c);
         self.contar();
@@ -403,7 +529,7 @@ impl Trabajo {
         let a = self.ver().get_ajustes();
         let mut c = self.cola.borrow_mut();
         if let (Some(i), Some(e)) = (c.vistas.iter().position(|v| *v == id), c.entrada(id)) {
-            self.filas.set_row_data(i, fila(e, &a));
+            self.filas.set_row_data(i, fila(e, &a, false));
         }
         drop(c);
         self.contar();
@@ -434,16 +560,30 @@ fn leer(ruta: &Path) -> Result<Vec<u8>, Error> {
 
 fn revisar_todos(pendientes: &Mutex<Receiver<Revision>>, taller: &Result<Taller, Error>, tanda: &AtomicU64) {
     let siguiente = || pendientes.lock().ok()?.recv().ok();
-    while let Some(Revision { tanda: suya, id, ruta, clave }) = siguiente() {
+    while let Some(Revision { tanda: suya, id, ruta, claves, pedida }) = siguiente() {
         if suya != tanda.load(Ordering::SeqCst) {
             continue;
         }
+        let mut clave = None;
         let revisar = || {
             let datos = leer(&ruta)?;
-            Proceso::nuevo(taller.as_ref().map_err(Clone::clone)?)?.analizar(&datos, clave.as_deref())
+            let mut hecho = Err(Error::ClaveIncorrecta);
+            let mut claves = claves.into_iter().map(Some).collect::<Vec<_>>();
+            if claves.is_empty() {
+                claves.push(None);
+            }
+            for c in claves {
+                // Cada intento, en un proceso nuevo
+                hecho = Proceso::nuevo(taller.as_ref().map_err(Clone::clone)?)?.analizar(&datos, c.as_deref());
+                clave = c;
+                if hecho != Err(Error::ClaveIncorrecta) {
+                    break;
+                }
+            }
+            hecho
         };
         let hecho = revisar();
-        en_la_ventana(move |t| t.revisado(suya, id, clave, hecho));
+        en_la_ventana(move |t| t.revisado(suya, id, clave, pedida, hecho));
     }
 }
 
@@ -499,14 +639,48 @@ fn nombre_de(ruta: &Path) -> String {
     ruta.file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
 
-fn destino(e: &Entrada) -> Option<PathBuf> {
+/// Dónde está su PDF editable, si ya se ha convertido.
+fn hecho_en(e: &Entrada) -> Option<&PathBuf> {
     match &e.hecho {
-        Some(Hecho::Convertido(d, _) | Hecho::YaExistia(d)) => Some(d.clone()),
-        _ => Some(nucleo::ruta_editable(&e.ruta)).filter(|d| d.exists()),
+        Some(Hecho::Convertido(d, _) | Hecho::YaExistia(d)) => Some(d),
+        _ => None,
     }
 }
 
-fn fila(e: &Entrada, a: &Ajustes) -> Archivo {
+fn destino(e: &Entrada) -> Option<PathBuf> {
+    hecho_en(e).cloned().or_else(|| Some(nucleo::ruta_editable(&e.ruta)).filter(|d| d.exists()))
+}
+
+fn carpeta_de(ruta: &Path) -> String {
+    ruta.parent().map(|c| c.display().to_string()).unwrap_or_default()
+}
+
+/// En cuántas carpetas distintas están.
+fn carpetas<'a>(rutas: impl Iterator<Item = &'a PathBuf>) -> usize {
+    rutas.filter_map(|r| r.parent()).collect::<std::collections::HashSet<_>>().len()
+}
+
+/// Cuántos PDF se han guardado y, si es una sola, la carpeta.
+fn donde(destinos: &[PathBuf]) -> (String, String) {
+    let cuantos = cuenta(destinos.len(), "PDF guardado", "PDF guardados");
+    match (destinos, carpetas(destinos.iter())) {
+        ([], _) => Default::default(),
+        ([primero, ..], 1) => (format!("{cuantos} en esta carpeta:"), carpeta_de(primero)),
+        (_, n) => (format!("{cuantos} en {n} carpetas, cada uno junto a su original"), String::new()),
+    }
+}
+
+/// La carpeta solo se dice si no están todos en la misma: entonces ya va en el aviso de arriba.
+fn guardado_como(destino: &Path, con_carpeta: bool) -> String {
+    let nombre = nombre_de(destino);
+    if con_carpeta { format!("Guardado como {nombre}\nen {}", carpeta_de(destino)) } else { format!("Guardado como {nombre}") }
+}
+
+fn sin_guardar(ruta: &Path, estado: Estado, detalle: String) -> Archivo {
+    Archivo { nombre: nombre_de(ruta).into(), carpeta: carpeta_de(ruta).into(), estado, detalle: detalle.into(), guardado: "".into() }
+}
+
+fn fila(e: &Entrada, a: &Ajustes, varias: bool) -> Archivo {
     let (estado, detalle) = match &e.hecho {
         None => situacion(e, a),
         Some(Hecho::EnEspera) => (Estado::EnEspera, "En espera".into()),
@@ -515,12 +689,7 @@ fn fila(e: &Entrada, a: &Ajustes) -> Archivo {
         Some(Hecho::YaExistia(_)) => ya_existe(),
         Some(Hecho::Fallo(f)) => fallo(f),
     };
-    Archivo {
-        nombre: nombre_de(&e.ruta).into(),
-        carpeta: e.ruta.parent().map(|c| c.display().to_string()).unwrap_or_default().into(),
-        estado,
-        detalle: detalle.into(),
-    }
+    Archivo { guardado: hecho_en(e).map(|d| guardado_como(d, varias)).unwrap_or_default().into(), ..sin_guardar(&e.ruta, estado, detalle) }
 }
 
 fn cuenta(n: usize, uno: &str, varios: &str) -> String {
@@ -610,7 +779,7 @@ mod tests {
     use nucleo::Quitado;
 
     fn entrada(revisado: Option<Result<Analisis, Error>>) -> Entrada {
-        Entrada { id: 0, ruta: "/no existe/a.pdf".into(), real: "/no existe/a.pdf".into(), clave: None, forzar: false, revisado, hecho: None }
+        Entrada { id: 0, ruta: "/no existe/a.pdf".into(), real: "/no existe/a.pdf".into(), clave: None, probadas: 0, forzar: false, revisado, hecho: None }
     }
 
     fn con(paginas: &[(Pagina, usize)], firmas: usize) -> Entrada {
@@ -638,6 +807,17 @@ mod tests {
         assert_eq!(situacion(&largo, &Ajustes { max_paginas: 84, ..a.clone() }).0, Estado::Listo);
         largo.forzar = true;
         assert_eq!(dice(&largo), (Estado::Listo, "84 páginas".into()));
+    }
+
+    #[test]
+    fn donde_se_ha_guardado() {
+        let dice = |r: &[&str]| donde(&r.iter().map(PathBuf::from).collect::<Vec<_>>());
+        assert_eq!(dice(&[]), (String::new(), String::new()));
+        assert_eq!(dice(&["/a/x.pdf"]), ("1 PDF guardado en esta carpeta:".into(), "/a".into()));
+        assert_eq!(dice(&["/a/x.pdf", "/a/y.pdf"]), ("2 PDF guardados en esta carpeta:".into(), "/a".into()));
+        assert_eq!(dice(&["/a/x.pdf", "/a/b/y.pdf"]), ("2 PDF guardados en 2 carpetas, cada uno junto a su original".into(), String::new()));
+        assert_eq!(guardado_como(Path::new("/a/x.pdf"), false), "Guardado como x.pdf");
+        assert_eq!(guardado_como(Path::new("/a/x.pdf"), true), "Guardado como x.pdf\nen /a");
     }
 
     #[test]

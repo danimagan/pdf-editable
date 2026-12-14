@@ -144,6 +144,13 @@ export component PantallaConfiguracion {
 
                 TituloSeccion { text: "Aplicación"; }
                 GrupoAjustes {
+                    FilaInterruptor {
+                        icono: Iconos.menu;
+                        titulo: "«Hacer PDF editable» en el menú contextual";
+                        descripcion: "Al pulsar un PDF o una carpeta con el botón derecho. En Windows 11, dentro de «Mostrar más opciones»";
+                        puesto: root.ajustes.menu_contextual;
+                        cambiar(v) => { root.ajustes.menu_contextual = v; root.cambiados(); }
+                    }
                     FilaLista {
                         icono: Iconos.tema;
                         titulo: "Tema";

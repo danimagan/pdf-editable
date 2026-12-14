@@ -42,10 +42,12 @@ App para Windows 10 y 11 (64 bits), en [Rust](https://github.com/rust-lang/rust)
 | Módulo de `crates/app/src` | Qué hace |
 |---|---|
 | `main.rs` | Los argumentos: `[<pdf \| carpeta>...]` añade a la lista; `--editar [<pdf>]` abre solo el editor |
-| `principal.rs` | La ventana principal, lo que se suelta en ella y las ventanas del editor que abre |
+| `principal.rs` | La ventana principal, lo que se suelta en ella, lo que le pasan las otras y las ventanas del editor que abre |
+| `instancia.rs` | Una sola ventana: las que se abren después le pasan sus PDF y se cierran |
 | `trabajo.rs` | La lista: revisa los PDF, los convierte en otro hilo y escribe lo que dice cada fila |
 | `ajustes.rs` | La configuración, en `%APPDATA%\PDF Editable\config.toml` |
 | `sistema.rs` | Lo que se pide a Windows: abrir archivos y carpetas, y el tamaño del texto |
+| `integracion.rs` | El menú contextual «Hacer PDF editable», en el registro del usuario |
 | `editor.rs` | La ventana del editor de campos |
 
 ## ⚙️ Órdenes
@@ -68,6 +70,7 @@ herramientas/crear-corpus.sh              # solo si cambia el corpus
 - **Errores esperados:** con el corpus entero, tienen que fallar el PDF protegido, el de 31 páginas y los dos escaneados.
 - **Terminal:** `crates/cli/tests/terminal.rs` prueba la orden entera sobre una copia del corpus.
 - **Ventanas:** `crates/app/tests/conversion.rs` recorre la principal, sin pantalla, y `crates/app/tests/ventana.rs`, el editor. Con `CAPTURAS=<carpeta>` guardan imágenes.
+- **Ventana única y menú contextual:** `crates/app/tests/instancia.rs` prueba que la segunda ventana le pasa sus PDF a la primera. La prueba del registro está en `crates/app/src/integracion.rs`: solo se ejecuta en Windows y usa otra rama, para no tocar el menú de verdad.
 - **Aislamiento:** `crates/aislado/tests/aislamiento.rs` intenta leer, escribir, conectarse… desde dentro. Solo comprueba algo en Windows; en WSL pasa sin hacer nada. Para probarlo desde WSL, se compila con [cargo-xwin](https://github.com/rust-cross/cargo-xwin) y se ejecuta el `.exe` en una carpeta de `C:`, con `PDF_EDITABLE_PDFIUM` apuntando a la carpeta de `pdfium.dll`:
 
 ```bash

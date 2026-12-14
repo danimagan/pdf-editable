@@ -2,17 +2,17 @@
 
 use crate::editor::{self, Control};
 use crate::trabajo::Trabajo;
-use crate::{Ajustes, Ventana, VentanaEditor, ajustes, sistema};
+use crate::{Ajustes, Ventana, VentanaEditor, ajustes, instancia, integracion, sistema};
 use aislado::Taller;
 use nucleo::Error;
 use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
 use slint::{CloseRequestResponse, ComponentHandle, Timer, Window};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::Duration;
 
-/// Los archivos que se sueltan juntos llegan de uno en uno, muy seguidos.
+/// Los archivos que se sueltan juntos, o que se eligen en el menú contextual, llegan de uno en uno, muy seguidos.
 const ESPERA: Duration = Duration::from_millis(100);
 
 #[derive(Clone)]
@@ -21,6 +21,14 @@ pub struct Principal {
     trabajo: Rc<Trabajo>,
     taller: Result<Taller, Error>,
     editores: Rc<RefCell<Vec<(VentanaEditor, Control)>>>,
+    /// Lo que está llegando, hasta que se junta.
+    llegados: Rc<RefCell<Vec<PathBuf>>>,
+    /// Si el menú contextual está puesto.
+    con_menu: Rc<Cell<bool>>,
+}
+
+thread_local! {
+    static PRINCIPAL: RefCell<Option<Principal>> = const { RefCell::new(None) };
 }
 
 /// Conecta la ventana. `taller` dice qué ejecutable se lanza para abrir los PDF: en las pruebas no es el propio.
@@ -28,7 +36,14 @@ pub fn preparar(v: &Ventana, taller: Result<Taller, Error>) -> Principal {
     v.set_version(nucleo::VERSION.into());
     v.set_ajustes(ajustes::cargar());
     v.set_tamano_sistema(sistema::tamano_texto());
-    let p = Principal { ventana: v.as_weak(), trabajo: Trabajo::nuevo(v, taller.clone()), taller, editores: Rc::default() };
+    let p = Principal {
+        ventana: v.as_weak(),
+        trabajo: Trabajo::nuevo(v, taller.clone()),
+        taller,
+        editores: Rc::default(),
+        llegados: Rc::default(),
+        con_menu: Rc::new(Cell::new(v.get_ajustes().menu_contextual)),
+    };
     macro_rules! conectar {
         ($nombre:ident, |$p:ident $(, $q:ident)*| $hacer:expr) => {
             let $p = p.clone();
@@ -53,6 +68,10 @@ pub fn preparar(v: &Ventana, taller: Result<Taller, Error>) -> Principal {
         sistema::abrir(&r);
     });
     conectar!(on_abrir_carpeta, |c| c.trabajo.abrir_carpeta());
+    conectar!(on_abrir_su_carpeta, |c, i| if let Some(r) = c.trabajo.resultado(i) {
+        sistema::ensenar(&r);
+    });
+    conectar!(on_ver_guardados, |c| c.trabajo.ver_guardados());
     conectar!(on_ajustes_cambiados, |c| c.ajustes_cambiados());
     v.on_abrir_enlace(|e| {
         if e.starts_with("https://") {
@@ -132,15 +151,53 @@ impl Principal {
         let v = self.ver();
         self.vestir_editores();
         self.trabajo.ajustes_cambiados();
+        let mut a = v.get_ajustes();
+        if a.menu_contextual != self.con_menu.get() {
+            match integracion::menu_contextual(a.menu_contextual) {
+                Ok(()) => self.con_menu.set(a.menu_contextual),
+                Err(_) => {
+                    a.menu_contextual = self.con_menu.get();
+                    v.set_ajustes(a);
+                    v.set_mensaje("Windows no deja cambiar el menú contextual.".into());
+                }
+            }
+        }
         if let Err(e) = ajustes::guardar(&v.get_ajustes()) {
             v.set_mensaje(format!("No se puede guardar la configuración: {e}").into());
+        }
+    }
+
+    /// Espera a que lleguen todos y los añade juntos.
+    fn juntar(&self, rutas: impl IntoIterator<Item = PathBuf>) {
+        let primero = self.llegados.borrow().is_empty();
+        self.llegados.borrow_mut().extend(rutas);
+        if primero && !self.llegados.borrow().is_empty() {
+            let p = self.clone();
+            Timer::single_shot(ESPERA, move || p.anadir(p.llegados.take()));
+        }
+    }
+
+    /// Recibe los PDF de las que se abran después y, con ellos o sin ellos, se pone delante. Además, vuelve a apuntar el
+    /// menú contextual a este ejecutable, por si ha cambiado de sitio.
+    pub fn escuchar_a_otras(&self) {
+        PRINCIPAL.set(Some(self.clone()));
+        instancia::escuchar(|rutas| {
+            let _ = slint::invoke_from_event_loop(move || {
+                if let Some(p) = PRINCIPAL.with_borrow(Clone::clone) {
+                    let _ = p.ver().show();
+                    delante(p.ver().window());
+                    p.juntar(rutas);
+                }
+            });
+        });
+        if self.con_menu.get() {
+            let _ = integracion::menu_contextual(true);
         }
     }
 
     /// Lo que cuenta Windows y Slint no: los archivos que se sueltan en la ventana y, al volver a ella, si ha cambiado el
     /// tamaño del texto.
     pub fn escuchar_a_windows(&self) {
-        let soltados: Rc<RefCell<Vec<PathBuf>>> = Rc::default();
         let p = self.clone();
         self.ver().window().on_winit_window_event(move |_, evento| {
             let v = p.ver();
@@ -153,16 +210,8 @@ impl Principal {
                 WindowEvent::HoveredFileCancelled => v.set_arrastrando(false),
                 WindowEvent::DroppedFile(ruta) => {
                     v.set_arrastrando(false);
-                    let primero = soltados.borrow().is_empty();
-                    soltados.borrow_mut().push(ruta.clone());
-                    if primero {
-                        let (p, soltados) = (p.clone(), soltados.clone());
-                        Timer::single_shot(ESPERA, move || {
-                            let rutas = soltados.take();
-                            if p.ver().get_admite_soltar() {
-                                p.anadir(rutas);
-                            }
-                        });
+                    if v.get_admite_soltar() {
+                        p.juntar([ruta.clone()]);
                     }
                 }
                 _ => {}

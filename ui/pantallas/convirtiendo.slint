@@ -8,6 +8,7 @@ export component PantallaConvirtiendo {
     in property <[Archivo]> archivos;
     in property <int> hechos;
     in property <bool> cancelando;
+    in property <bool> esperan;
     in property <int> paso_pagina;
     changed paso_pagina => {
         lista.content_y = Desplazar.pagina(lista.content_y, lista.visible_height, lista.content_height, root.paso_pagina > 0);
@@ -60,10 +61,19 @@ export component PantallaConvirtiendo {
             }
         }
         HorizontalLayout {
-            alignment: end;
+            padding_left: Estilo.margen;
             padding_right: Estilo.margen;
             padding_top: 12px;
             padding_bottom: 16px;
+            spacing: 12px;
+            Text {
+                horizontal_stretch: 1;
+                vertical_alignment: center;
+                text: root.esperan ? "Lo que has añadido mientras tanto espera a que termine." : "";
+                font_size: Estilo.letra_secundaria;
+                color: Estilo.texto_secundario;
+                wrap: word_wrap;
+            }
             Button {
                 icon: Iconos.cerrar;
                 colorize_icon: true;

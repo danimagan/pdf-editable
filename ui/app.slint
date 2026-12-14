@@ -6,7 +6,7 @@ import { Ajustes, Archivo, Pantalla } from "tipos.slint";
 import { PantallaInicio } from "pantallas/inicio.slint";
 import { PantallaLista } from "pantallas/lista.slint";
 import { PantallaConvirtiendo } from "pantallas/convirtiendo.slint";
-import { PantallaResumen } from "pantallas/resumen.slint";
+import { PantallaGuardados, PantallaResumen } from "pantallas/resumen.slint";
 import { PantallaConfiguracion } from "pantallas/configuracion.slint";
 import { PantallaAcerca } from "pantallas/acerca.slint";
 
@@ -40,16 +40,25 @@ export component Ventana inherits Window {
     in property <string> nota;
     in property <int> hechos;
     in property <bool> cancelando;
+    /// Han llegado más mientras se convertía.
+    in property <bool> esperan;
     in property <int> convertidos;
     in property <bool> cancelado;
+
+    // Lo convertido desde que se abrió la app, y dónde está lo que se enseña (sin carpeta, si hay varias)
+    in property <[Archivo]> guardados;
+    in property <int> cuantos_guardados;
+    in property <string> aviso_guardados;
+    in property <string> carpeta_guardados;
 
     // Contraseña: de qué PDF, o vacío si no se pide ninguna
     in_out property <string> clave_de;
     in property <bool> clave_mala;
+    in property <bool> clave_para_mas;
     in property <bool> comprobando_clave;
 
     /// Mientras se convierte, en Configuración y en Acerca de no se puede soltar nada.
-    out property <bool> admite_soltar: (root.pantalla == Pantalla.inicio || root.pantalla == Pantalla.lista || root.pantalla == Pantalla.resumen) && root.clave_de == "";
+    out property <bool> admite_soltar: (root.pantalla == Pantalla.inicio || root.pantalla == Pantalla.lista || root.pantalla == Pantalla.resumen || root.pantalla == Pantalla.guardados) && root.clave_de == "";
 
     callback elegir_pdf();
     callback elegir_carpeta();
@@ -65,6 +74,8 @@ export component Ventana inherits Window {
     callback editar(int);
     callback abrir(int);
     callback abrir_carpeta();
+    callback abrir_su_carpeta(int);
+    callback ver_guardados();
     callback ajustes_cambiados();
     callback abrir_enlace(string);
 
@@ -103,6 +114,7 @@ export component Ventana inherits Window {
             }
             if (e.text == Key.Escape) {
                 if (root.pantalla == Pantalla.configuracion) { root.pantalla = root.anterior; return accept; }
+                if (root.pantalla == Pantalla.guardados) { root.pantalla = Pantalla.inicio; return accept; }
                 if (root.pantalla == Pantalla.acerca) { root.pantalla = Pantalla.configuracion; return accept; }
             }
             return reject;
@@ -113,9 +125,11 @@ export component Ventana inherits Window {
                 arrastrando: root.arrastrando;
                 buscando: root.buscando;
                 mensaje: root.mensaje;
+                guardados: root.cuantos_guardados;
                 elegir_pdf => { root.elegir_pdf(); }
                 elegir_carpeta => { root.elegir_carpeta(); }
                 editar => { root.editar_otro(); }
+                ver_guardados => { root.ver_guardados(); }
                 configuracion => { root.configurar(); }
             }
             if root.pantalla == Pantalla.lista : PantallaLista {
@@ -138,6 +152,7 @@ export component Ventana inherits Window {
                 archivos: root.archivos;
                 hechos: root.hechos;
                 cancelando: root.cancelando;
+                esperan: root.esperan;
                 paso_pagina: root.paso_pagina;
                 cancelar => { root.cancelar(); }
             }
@@ -145,11 +160,27 @@ export component Ventana inherits Window {
                 archivos: root.archivos;
                 convertidos: root.convertidos;
                 cancelado: root.cancelado;
+                esperan: root.esperan;
+                aviso: root.aviso_guardados;
+                carpeta: root.carpeta_guardados;
                 paso_pagina: root.paso_pagina;
                 editar(i) => { root.editar(i); }
                 abrir(i) => { root.abrir(i); }
                 abrir_carpeta => { root.abrir_carpeta(); }
+                abrir_su_carpeta(i) => { root.abrir_su_carpeta(i); }
                 inicio => { root.vaciar(); }
+                configuracion => { root.configurar(); }
+            }
+            if root.pantalla == Pantalla.guardados : PantallaGuardados {
+                archivos: root.guardados;
+                aviso: root.aviso_guardados;
+                carpeta: root.carpeta_guardados;
+                paso_pagina: root.paso_pagina;
+                editar(i) => { root.editar(i); }
+                abrir(i) => { root.abrir(i); }
+                abrir_carpeta => { root.abrir_carpeta(); }
+                abrir_su_carpeta(i) => { root.abrir_su_carpeta(i); }
+                atras => { root.pantalla = Pantalla.inicio; }
                 configuracion => { root.configurar(); }
             }
             if root.pantalla == Pantalla.configuracion : PantallaConfiguracion {
@@ -172,7 +203,7 @@ export component Ventana inherits Window {
 
     if root.clave_de != "" : Dialogo {
         titulo: "PDF con contraseña";
-        texto: root.clave_mala ? "Contraseña incorrecta. Vuelve a escribirla." : "Escribe la contraseña de «" + root.clave_de + "». No se guarda.";
+        texto: root.clave_mala ? "Contraseña incorrecta. Vuelve a escribirla." : "Escribe la contraseña de «" + root.clave_de + "». No se guarda." + (root.clave_para_mas ? " Se probará también en los demás PDF protegidos de la lista." : "");
         clave := LineEdit {
             input_type: password;
             placeholder_text: "Contraseña";
