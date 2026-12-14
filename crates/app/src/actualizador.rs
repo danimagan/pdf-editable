@@ -18,9 +18,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 /// la dirección nueva a quien pregunta en la vieja.
 const REPOSITORIOS: [&str; 2] = ["danimagan/pdf-editable", "dmgtools/pdf-editable"];
 
-/// Clave pública minisign de las versiones. La secreta nunca está en el repositorio. Mientras esté vacía, ninguna
-/// descarga se da por buena.
-const CLAVE_PUBLICA: &str = "";
+/// Clave pública minisign de las versiones. La secreta nunca está en el repositorio. Si se cambia, las apps ya
+/// instaladas no aceptarán las versiones nuevas.
+const CLAVE_PUBLICA: &str = "RWS0eN9lJ5zYmVt99eLfXi7mhGiDrt/zmlmi6oHVMvvUAg/K5J/GO++F";
 
 // Una respuesta manipulada no puede llenar la memoria ni el disco
 const MAX_JSON: u64 = 4 << 20;
@@ -292,6 +292,11 @@ pub fn ahora() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn la_clave_publica_vale() {
+        assert!(minisign_verify::PublicKey::from_base64(CLAVE_PUBLICA).is_ok());
+    }
 
     #[test]
     fn versiones() {

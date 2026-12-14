@@ -1,7 +1,7 @@
-# Compila y empaqueta la app, prueba lo empaquetado en dos versiones de Windows y, con una etiqueta vX.Y.Z, publica la
-# Release con las sumas SHA-256, la atestación de procedencia y una firma minisign de cada archivo.
+# Compila y empaqueta la app, prueba lo empaquetado en dos versiones de Windows, hace las sumas SHA-256 y las firmas
+# minisign y, con una etiqueta vX.Y.Z, publica la Release con todo y su atestación de procedencia.
 #
-# A mano (Actions › Compilar › Run workflow): todo menos publicar. Los paquetes quedan como artefacto.
+# A mano (Actions › Compilar › Run workflow): todo menos publicar, también un ensayo de las firmas. Los paquetes quedan como artefacto.
 #
 # Secrets: MINISIGN_SECRET_KEY, el contenido del archivo de la clave, y MINISIGN_PASSWORD.
 name: Compilar
@@ -83,15 +83,11 @@ jobs:
         shell: powershell
         run: packaging\windows\probar.ps1 -Todo
 
-  publicar:
+  # Aparte de publicar: aquí se usa la clave y no se puede escribir en el repositorio
+  firmar:
     needs: probar
-    if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    permissions:
-      contents: write      # crear la Release
-      id-token: write      # atestación: identidad del workflow ante Sigstore
-      attestations: write  # atestación: guardarla en el repositorio
     steps:
       - uses: actions/checkout@v7
 
@@ -99,14 +95,6 @@ jobs:
         with:
           name: windows
           path: dist
-
-      - name: La etiqueta, los archivos y los cambios son de la misma versión
-        run: |
-          v="${GITHUB_REF_NAME#v}"
-          [ "$v" = "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" ] || { echo "La etiqueta no es la versión de Cargo.toml"; exit 1; }
-          ls -l "dist/pdf-editable-$v-windows-x64-instalador.exe" "dist/pdf-editable-$v-windows-x64-portable.zip"
-          awk -v v="$v" '$0 ~ "^## .*\\[" v "\\]" {s=1; next} /^## / {s=0} s' CHANGELOG.md > "$RUNNER_TEMP/notas.md"
-          grep -q '[^[:space:]]' "$RUNNER_TEMP/notas.md" || { echo "CHANGELOG.md no tiene los cambios de la $v"; exit 1; }
 
       - name: Sumas SHA-256
         working-directory: dist
@@ -130,6 +118,39 @@ jobs:
             minisign -V -m "$f" -P "$publica" -q
             grep -q "file:$f" "$f.minisig" || { echo "Falta file:$f en el comentario firmado"; exit 1; }
           done
+
+      # Lo firmado a mano es solo un ensayo: no sale de aquí
+      - uses: actions/upload-artifact@v7
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: firmado
+          path: dist/*
+          if-no-files-found: error
+
+  publicar:
+    needs: firmar
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write      # crear la Release
+      id-token: write      # atestación: identidad del workflow ante Sigstore
+      attestations: write  # atestación: guardarla en el repositorio
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: firmado
+          path: dist
+
+      - name: La etiqueta, los archivos y los cambios son de la misma versión
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          [ "$v" = "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" ] || { echo "La etiqueta no es la versión de Cargo.toml"; exit 1; }
+          ls -l "dist/pdf-editable-$v-windows-x64-instalador.exe" "dist/pdf-editable-$v-windows-x64-portable.zip"
+          awk -v v="$v" '$0 ~ "^## .*\\[" v "\\]" {s=1; next} /^## / {s=0} s' CHANGELOG.md > "$RUNNER_TEMP/notas.md"
+          grep -q '[^[:space:]]' "$RUNNER_TEMP/notas.md" || { echo "CHANGELOG.md no tiene los cambios de la $v"; exit 1; }
 
       - name: Atestación de procedencia
         uses: actions/attest-build-provenance@v4

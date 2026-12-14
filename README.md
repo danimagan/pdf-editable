@@ -64,7 +64,7 @@ Al activarlo aparece **Al usar el menú contextual**, donde puedes elegir **Conv
 | Tipografía | ⏳ En curso |
 | Aplicación con ventana: la conversión, el segundo plano, la configuración, el editor, el icono y las actualizaciones están programados, y la conversión, probada a mano; falta publicar la primera versión para probar las actualizaciones de verdad | ⏳ En curso |
 | Seguridad: los PDF ya se abren en un proceso aislado y las pruebas con PDF deformados están hechas; falta la auditoría | ⏳ En curso |
-| Publicación de la versión 1.0.0: el instalador y la versión portable están programados y probados en Windows; faltan la clave de firma y publicar | ⏳ En curso |
+| Publicación de la versión 1.0.0: el instalador y la versión portable están programados y probados en Windows, y la clave de firma, creada; faltan la lista de cambios y publicarla | ⏳ En curso |
 | PDF escaneados | ⚪ Después de la 1.0.0 |
 
 ## 📏 Límites que conviene saber
@@ -99,6 +99,28 @@ Un PDF puede venir manipulado para atacar al programa que lo abre. Por eso, tant
 > ⚠️ **Aviso**
 >
 > Esto limita lo que un PDF malicioso podría hacer mientras la aplicación trabaja con él. No garantiza que un PDF sospechoso, ni su editable, sea inofensivo al abrirlo con otro programa.
+
+### ✅ Comprobar la descarga
+
+Todavía no hay ninguna versión publicada. Cuando la haya, podrás comprobar de tres formas que un archivo es el original, desde una terminal en la carpeta donde lo hayas descargado.
+
+**Suma SHA-256**, en PowerShell, con `SHA256SUMS.txt` en la misma carpeta. Si coincide, sale la línea con el nombre del archivo; si no sale nada, no lo abras:
+
+```powershell
+Select-String (Get-FileHash <archivo>).Hash SHA256SUMS.txt
+```
+
+**Firma**, con [minisign](https://github.com/jedisct1/minisign) y el `.minisig` del archivo en la misma carpeta:
+
+```bash
+minisign -Vm <archivo> -P RWS0eN9lJ5zYmVt99eLfXi7mhGiDrt/zmlmi6oHVMvvUAg/K5J/GO++F
+```
+
+**Procedencia**, con [GitHub CLI](https://github.com/cli/cli): confirma que lo creó este repositorio en GitHub.
+
+```bash
+gh attestation verify <archivo> -R danimagan/pdf-editable
+```
 
 ## 🛠️ Desarrollo
 

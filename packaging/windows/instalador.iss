@@ -157,41 +157,35 @@ begin
     WizardForm.NextButton.Left := WizardForm.CancelButton.Left;
 end;
 
-// La carpeta de la app, en el PATH del usuario o fuera de él. Lo demás se deja como está, también las variables (%…%).
+// La carpeta de la app, al final del PATH del usuario o fuera de él. Lo demás no se toca: al quitarla, queda igual que
+// antes, con sus variables (%…%) y sus «;» de más.
 procedure CambiarPath(Puesto: Boolean);
 var
-  Viejo, Nuevo, Resto, Parte, Carpeta: String;
+  Path, Carpeta: String;
   P: Integer;
-  Esta: Boolean;
 begin
-  Carpeta := ExpandConstant('{app}');
-  if not RegQueryStringValue(HKCU, Entorno, 'Path', Viejo) then
+  Carpeta := ';' + ExpandConstant('{app}');
+  if not RegQueryStringValue(HKCU, Entorno, 'Path', Path) then
   begin
-    // Si existe pero no se puede leer, no se toca
-    if RegValueExists(HKCU, Entorno, 'Path') or not Puesto then
+    // Si existe pero no se puede leer, se deja
+    if RegValueExists(HKCU, Entorno, 'Path') then
       Exit;
-    Viejo := '';
+    Path := '';
   end;
-  Resto := Viejo;
-  Nuevo := '';
-  Esta := False;
-  while Resto <> '' do
-  begin
-    P := Pos(';', Resto + ';');
-    Parte := Copy(Resto, 1, P - 1);
-    Delete(Resto, 1, P);
-    if CompareText(RemoveBackslashUnlessRoot(Parte), Carpeta) = 0 then
-      Esta := True
-    else if Parte <> '' then
-      Nuevo := Nuevo + Parte + ';';
-  end;
-  if Puesto = Esta then
+  if Path <> '' then
+    Path := ';' + Path;
+  P := Pos(Uppercase(Carpeta) + ';', Uppercase(Path) + ';');
+  if Puesto = (P > 0) then
     Exit;
   if Puesto then
-    Nuevo := Nuevo + Carpeta
+    Path := Path + Carpeta
   else
-    SetLength(Nuevo, Length(Nuevo) - 1);
-  RegWriteExpandStringValue(HKCU, Entorno, 'Path', Nuevo);
+    Delete(Path, P, Length(Carpeta));
+  Delete(Path, 1, 1);
+  if Path = '' then
+    RegDeleteValue(HKCU, Entorno, 'Path')
+  else
+    RegWriteExpandStringValue(HKCU, Entorno, 'Path', Path);
 end;
 
 procedure CurStepChanged(CurStep: TSetupStep);

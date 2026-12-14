@@ -97,7 +97,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w packaging/
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w packaging/windows/probar.ps1)"
 ```
 
-- **Publicar:** `.github/workflows/compilar.yml`, con una etiqueta `vX.Y.Z` igual a la versión de `Cargo.toml`. Necesita la sección de esa versión en `CHANGELOG.md` (aún no existe), `CLAVE_PUBLICA` y los secrets `MINISIGN_SECRET_KEY` y `MINISIGN_PASSWORD`.
+- **Publicar:** `.github/workflows/compilar.yml`, con una etiqueta `vX.Y.Z` igual a la versión de `Cargo.toml`. Necesita la sección de esa versión en `CHANGELOG.md` (aún no existe) y los secrets `MINISIGN_SECRET_KEY` y `MINISIGN_PASSWORD` (ya puestos). Cuatro trabajos: `empaquetar`, `probar`, `firmar` (el único que usa la clave) y `publicar` (el único que puede escribir en el repositorio). Lanzado a mano, hace todo menos publicar: deja los paquetes como artefacto y ensaya las firmas, sin guardarlas.
 
 ## 📐 Reglas
 
@@ -120,5 +120,5 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w packaging/
 - **Tipos que pasan de un proceso a otro:** las variantes con `#[serde(skip)]` van al final del `enum`; si no, las de detrás cambian de número por el camino.
 - **PDF de prueba nuevos:** siempre con `herramientas/crear-corpus.sh`, que necesita [Chrome](https://www.google.com/chrome/) y [OpenSSL](https://github.com/openssl/openssl) y actualiza `SHA256SUMS`. Los que salen de una página web parten de `herramientas/corpus/*.html`; los demás, de `crates/nucleo/examples/corpus.rs`.
 - **Datos inventados:** con ceros (`00000000T`, `ES00 0000 0000 0000 0000 0000`, `900 000 000`, `pruebas@example.com`) para no hacer saltar el control de privacidad.
-- **Actualizaciones:** ninguna descarga se instala sin que coincidan la suma SHA-256 y la firma [minisign](https://github.com/jedisct1/minisign). La clave pública va en `CLAVE_PUBLICA`, en `crates/app/src/actualizador.rs` (aún vacía: se rechaza todo), y la secreta, nunca en el repositorio.
+- **Actualizaciones:** ninguna descarga se instala sin que coincidan la suma SHA-256 y la firma [minisign](https://github.com/jedisct1/minisign). La clave pública va en `CLAVE_PUBLICA`, en `crates/app/src/actualizador.rs`; la secreta y su contraseña, solo en los secrets de GitHub y en una copia del autor, nunca en el repositorio. No cambies nunca la clave: las apps instaladas dejarían de aceptar las versiones nuevas.
 - **Sumas SHA-256 de `recursos.sh`:** se cambian solo tras verificar la atestación de cada archivo de [pdfium-binaries](https://github.com/bblanchon/pdfium-binaries): `gh attestation verify <archivo> -R bblanchon/pdfium-binaries`.
