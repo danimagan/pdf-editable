@@ -4,7 +4,7 @@
 [![Licencia MIT](https://img.shields.io/badge/licencia-MIT-green)](LICENSE)
 ![Windows 10 y 11](https://img.shields.io/badge/Windows-10%20%7C%2011%20(64%20bits)-0078D4)
 
-Aplicación para Windows que convertirá tus PDF en otros cuyo texto podrás **cambiar con un clic** desde [Google Chrome](https://www.google.com/chrome/). También serán compatibles con [Adobe Acrobat Reader](https://www.adobe.com/es/acrobat/pdf-reader.html), el lector gratuito.
+Aplicación para Windows 10 (versión 1703 o posterior) y Windows 11, de 64 bits, que convertirá tus PDF en otros cuyo texto podrás **cambiar con un clic** desde [Google Chrome](https://www.google.com/chrome/). También serán compatibles con [Adobe Acrobat Reader](https://www.adobe.com/es/acrobat/pdf-reader.html), el lector gratuito.
 
 > ⚠️ **En desarrollo**
 >
@@ -64,11 +64,12 @@ Al activarlo aparece **Al usar el menú contextual**, donde puedes elegir **Conv
 | Tipografía | ⏳ En curso |
 | Aplicación con ventana: la conversión, el segundo plano, la configuración, el editor, el icono y las actualizaciones están programados, y la conversión, probada a mano; falta publicar la primera versión para probar las actualizaciones de verdad | ⏳ En curso |
 | Seguridad: los PDF ya se abren en un proceso aislado y las pruebas con PDF deformados están hechas; falta la auditoría | ⏳ En curso |
-| Publicación de la versión 1.0.0: el instalador y la versión portable están programados y probados en Windows, y la clave de firma, creada; faltan la lista de cambios y publicarla | ⏳ En curso |
+| Publicación de la versión 1.0.0: el instalador y la versión portable están programados y probados en Windows, la clave de firma, creada, y la lista de cambios, escrita; falta publicarla | ⏳ En curso |
 | PDF escaneados | ⚪ Después de la 1.0.0 |
 
 ## 📏 Límites que conviene saber
 
+- **Tamaño:** 200 MB por PDF como máximo. A diferencia del límite de páginas, no se puede cambiar.
 - **El párrafo no se recoloca:** si alargas una línea, el texto no pasa a la siguiente.
 - **Columnas alineadas a la derecha:** los importes y otros textos así crecen hacia la izquierda.
 - **Símbolos:** los que no se podrían volver a escribir se quedan fijos; el resto de la línea sí se edita.

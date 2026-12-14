@@ -97,7 +97,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w packaging/
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w packaging/windows/probar.ps1)"
 ```
 
-- **Publicar:** `.github/workflows/compilar.yml`, con una etiqueta `vX.Y.Z` igual a la versión de `Cargo.toml`. Necesita la sección de esa versión en `CHANGELOG.md` (aún no existe) y los secrets `MINISIGN_SECRET_KEY` y `MINISIGN_PASSWORD` (ya puestos). Cuatro trabajos: `empaquetar`, `probar`, `firmar` (el único que usa la clave) y `publicar` (el único que puede escribir en el repositorio). Lanzado a mano, hace todo menos publicar: deja los paquetes como artefacto y ensaya las firmas, sin guardarlas.
+- **Publicar:** `.github/workflows/compilar.yml`, con una etiqueta `vX.Y.Z` igual a la versión de `Cargo.toml`. Necesita la sección de esa versión en `CHANGELOG.md` y los secrets `MINISIGN_SECRET_KEY` y `MINISIGN_PASSWORD` (ya puestos). La de la 1.0.0 está escrita, «sin publicar»: antes de poner la etiqueta, cambia eso por la fecha y sube la versión de `Cargo.toml`. Cuatro trabajos: `empaquetar`, `probar`, `firmar` (el único que usa la clave) y `publicar` (el único que puede escribir en el repositorio). Lanzado a mano, hace todo menos publicar: deja los paquetes como artefacto y ensaya las firmas, sin guardarlas.
 
 ## 📐 Reglas
 
