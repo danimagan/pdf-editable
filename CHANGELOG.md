@@ -2,7 +2,7 @@
 
 Las novedades de cada versión de PDF Editable, con la más reciente arriba.
 
-## 🎉 [1.0.0] - sin publicar
+## 🎉 [1.0.0] - 2026-12-14
 
 Primera versión de PDF Editable, una aplicación para Windows que crea una copia de tus PDF con el texto editable, para cambiarlo con un clic en [Google Chrome](https://www.google.com/chrome/).
 
@@ -47,7 +47,7 @@ Hace falta Windows 10 (versión 1703 o posterior) o Windows 11, de 64 bits.
 
 ### 📏 Límites
 
-- **Escaneados:** no se convierten. Si solo lo son algunas páginas, esas se quedan como están y se convierte el resto.
+- **Escaneados:** todavía no se convierten: la aplicación avisa y no crea ningún archivo. Si solo lo son algunas páginas, esas se quedan como están y se convierte el resto.
 - **Tamaño:** 30 páginas por PDF, que se pueden ampliar o quitar en **Configuración**, y 200 MB, que no se pueden cambiar.
 - **Lector recomendado:** [Google Chrome](https://www.google.com/chrome/). Las pruebas se hacen con su motor, [PDFium](https://pdfium.googlesource.com/pdfium/); en otros lectores, los campos pueden verse distintos.
 - **El párrafo no se recoloca:** si alargas una línea, el texto no pasa a la siguiente.

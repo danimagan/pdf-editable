@@ -1,23 +1,35 @@
 # 📄 PDF Editable
 
+[![Versión](https://img.shields.io/github/v/release/danimagan/pdf-editable?label=versi%C3%B3n)](https://github.com/danimagan/pdf-editable/releases/latest)
 [![Pruebas](https://img.shields.io/github/actions/workflow/status/danimagan/pdf-editable/pruebas.yml?label=pruebas)](https://github.com/danimagan/pdf-editable/actions/workflows/pruebas.yml)
 [![Licencia MIT](https://img.shields.io/badge/licencia-MIT-green)](LICENSE)
 ![Windows 10 y 11](https://img.shields.io/badge/Windows-10%20%7C%2011%20(64%20bits)-0078D4)
 
-Aplicación para Windows 10 (versión 1703 o posterior) y Windows 11, de 64 bits, que convertirá tus PDF en otros cuyo texto podrás **cambiar con un clic** desde [Google Chrome](https://www.google.com/chrome/). También serán compatibles con [Adobe Acrobat Reader](https://www.adobe.com/es/acrobat/pdf-reader.html), el lector gratuito.
+Aplicación para Windows que crea una copia de tus PDF con el texto editable, para **cambiarlo con un clic** en [Google Chrome](https://www.google.com/chrome/). En otros lectores, como [Adobe Acrobat Reader](https://www.adobe.com/es/acrobat/pdf-reader.html), los campos pueden verse distintos.
 
-> ⚠️ **En desarrollo**
+## 📥 Descargar
+
+Para Windows 10 (versión 1703 o posterior) y Windows 11, de 64 bits. Pulsa un botón y empieza la descarga:
+
+| Descarga | Para quién | Versiones nuevas |
+|---|---|---|
+| [![Instalador 1.0.0 para Windows](https://img.shields.io/badge/Windows-Instalador%201.0.0-0078D4?style=for-the-badge)](https://github.com/danimagan/pdf-editable/releases/download/v1.0.0/pdf-editable-1.0.0-windows-x64-instalador.exe) | La mayoría. Ábrelo y sigue los pasos: no pide permisos de administrador | Avisa y, si pulsas **Actualizar**, se actualiza sola |
+| [![Portable 1.0.0 para Windows](https://img.shields.io/badge/Windows-Portable%201.0.0%20(.zip)-5C2D91?style=for-the-badge)](https://github.com/danimagan/pdf-editable/releases/download/v1.0.0/pdf-editable-1.0.0-windows-x64-portable.zip) | Quien prefiera no instalar nada. Descomprime el `.zip` y abre `pdf-editable-app.exe` | Avisa, pero hay que descargarlas a mano |
+
+El instalador ofrece dos casillas opcionales: un icono en el escritorio y la orden `pdf-editable` en cualquier terminal. Las novedades y los demás archivos están en la [página de la última versión](https://github.com/danimagan/pdf-editable/releases/latest).
+
+> ⚠️ **Aviso**
 >
-> Todavía **no hay nada que descargar**. La aplicación ya convierte los PDF digitales, con su ventana y desde la terminal, pero de momento hay que compilarla. Los PDF escaneados se detectan y no se convierten: quedan para después de la versión 1.0.0.
+> Windows SmartScreen puede avisar al abrir la aplicación o su instalador, porque no llevan un certificado comercial de firma. Antes de seguir, puedes [comprobar que la descarga es la original](#-comprobar-la-descarga).
 
-## ✨ Qué hará
+## ✨ Qué hace
 
 | | |
 |---|---|
-| **Entrada** | Uno o varios PDF, o una carpeta entera. Solo digitales: los escaneados, después de la 1.0.0 |
+| **Entrada** | Uno o varios PDF, o una carpeta entera. Solo digitales: los escaneados todavía no se convierten |
 | **Idiomas de los documentos** | Español y catalán |
 | **Resultado** | `recibo.pdf` → `recibo-editable.pdf`, en la misma carpeta. El original no se modifica |
-| **Edición** | Cada línea de texto será un campo de formulario, que crece hasta el texto vecino o el borde de su recuadro. El texto justificado conserva su espaciado |
+| **Edición** | Cada línea de texto es un campo de formulario, que crece hasta el texto vecino o el borde de su recuadro. El texto justificado conserva su espaciado |
 | **Letra al editar** | La misma, si la fuente está en el equipo. Si no, las letras que trae el PDF y, solo para las que falten, las de una parecida. Si trae muy pocas o la licencia de la fuente no permite editar, una parecida entera |
 
 ## 🖥️ Cómo se usa
@@ -60,12 +72,13 @@ Al activarlo aparece **Al usar el menú contextual**, donde puedes elegir **Conv
 |---|---|
 | Pruebas de riesgo | ✅ Hecha |
 | Base: repositorio, pruebas y control de privacidad | ✅ Hecha |
-| PDF digitales | ⏳ En curso |
-| Tipografía | ⏳ En curso |
-| Aplicación con ventana: la conversión, el segundo plano, la configuración, el editor, el icono y las actualizaciones están programados, y la conversión, probada a mano; falta publicar la primera versión para probar las actualizaciones de verdad | ⏳ En curso |
-| Seguridad: los PDF ya se abren en un proceso aislado, y las pruebas con PDF deformados y una revisión de seguridad propia están hechas | ⏳ En curso |
-| Publicación de la versión 1.0.0: el instalador y la versión portable están programados y probados en Windows, la clave de firma, creada, y la lista de cambios, escrita; falta publicarla | ⏳ En curso |
-| PDF escaneados | ⚪ Después de la 1.0.0 |
+| Conversión de PDF digitales | ✅ Hecha |
+| Tipografía: escribir con la misma letra o una parecida | ✅ Hecha |
+| Aplicación con ventana, editor de campos, menú contextual y segundo plano | ✅ Hecha |
+| Seguridad: proceso aislado, pruebas con PDF deformados y una revisión propia | ✅ Hecha |
+| Actualizaciones firmadas, probadas con un GitHub simulado | ✅ Hecha |
+| Publicación de la versión 1.0.0, con instalador y portable | ✅ Hecha |
+| PDF escaneados | ⚪ Más adelante |
 
 ## 📏 Límites que conviene saber
 
@@ -74,7 +87,7 @@ Al activarlo aparece **Al usar el menú contextual**, donde puedes elegir **Conv
 - **Columnas alineadas a la derecha:** los importes y otros textos así crecen hacia la izquierda.
 - **Símbolos:** los que no se podrían volver a escribir se quedan fijos; el resto de la línea sí se edita.
 - **Enlaces (web, correo, teléfono):** se editan o se borran como cualquier otro texto, pero en el editable ya no abren nada. El subrayado se conserva.
-- **Escaneados:** la versión 1.0.0 no los convertirá: avisa y no crea ningún archivo. Si solo lo son algunas páginas, esas se quedan como están y se convierte el resto. Más adelante sí se convertirán, con una letra muy parecida a la original, no idéntica.
+- **Escaneados:** todavía no se convierten: la aplicación avisa y no crea ningún archivo. Si solo lo son algunas páginas, esas se quedan como están y se convierte el resto. Quedan para una versión posterior.
 - **PDF firmados digitalmente:** la copia editable pierde la firma y no vale como documento firmado. El original la conserva.
 
 ## 🔒 Seguridad
@@ -93,11 +106,11 @@ Un PDF puede venir manipulado para atacar al programa que lo abre. Por eso, tant
 - **Sin copias ocultas del texto que se edita:** el editable no las lleva, ni en textos alternativos, ni en miniaturas, ni en los dibujos originales, ni en datos internos de otros programas. Al cambiar un texto en el editor de campos y guardar, el de antes desaparece del archivo.
   - **Lo que se conserva:** las descripciones de las imágenes, el título del documento y los marcadores. Si repiten un dato que has cambiado, ahí sigue el de antes.
   - **Si lo cambias con otro programa,** también [Chrome](https://www.google.com/chrome/), depende de él: puede guardar a su manera lo anterior.
-- **Conexión a internet:** la aplicación solo se conecta para buscar en GitHub si hay una versión nueva y descargarla si lo pides (todavía no hay ninguna publicada). Busca al abrirse, una vez al día como mucho, y no envía nada tuyo ni de tus documentos. La búsqueda al abrir se desactiva en **Configuración › Aplicación**, donde también está **Buscar ahora**.
+- **Conexión a internet:** la aplicación solo se conecta para buscar en GitHub si hay una versión nueva y descargarla si lo pides. Busca al abrirse, una vez al día como mucho, y no envía nada tuyo ni de tus documentos. La búsqueda al abrir se desactiva en **Configuración › Aplicación**, donde también está **Buscar ahora**.
 - **Lo que deja en tu equipo:** la configuración (`%APPDATA%\PDF Editable\config.toml`), sin contraseñas ni nombres de documentos, y una carpeta que Windows reserva a ese proceso, la única donde puede escribir (`%LOCALAPPDATA%\Packages\dmgtools.pdf-editable.aislado`). Si usas la aplicación desde una carpeta de red o algunas memorias USB, también una copia de sus archivos en `%LOCALAPPDATA%\PDF Editable\aislado`.
   - **Para abrir una sola ventana:** dos archivos pequeños en `%APPDATA%\PDF Editable`: `instancia`, que se borra al cerrar la aplicación, e `instancia.bloqueo`, vacío. Si la abres otra vez, la nueva le pasa sus PDF a la que ya estaba por una conexión dentro del propio equipo (`127.0.0.1`), protegida con una clave al azar.
   - **Si activas el menú contextual:** sus entradas en el registro de tu usuario (`HKCU\Software\Classes`), sin permisos de administrador. Al desactivarlo, se quitan.
-  - **Para las actualizaciones:** `%APPDATA%\PDF Editable\actualizaciones.txt`, con la fecha de la última búsqueda y la versión de la aplicación. Lo que se descargue irá a `%LOCALAPPDATA%\PDF Editable\actualizacion`, que se vacía al abrirla.
+  - **Para las actualizaciones:** `%APPDATA%\PDF Editable\actualizaciones.txt`, con la fecha de la última búsqueda y la versión de la aplicación. Lo que se descarga va a `%LOCALAPPDATA%\PDF Editable\actualizacion`, que se vacía al abrirla.
   - **Al desinstalar la aplicación:** se quita todo lo anterior, salvo la configuración, que se conserva si no pides borrarla. Con la portable, cierra la aplicación, ejecuta `.\pdf-editable-app.exe --desinstalar` desde una terminal en su carpeta (con `--con-configuracion` detrás, borra también la configuración) y borra la carpeta.
 
 > ⚠️ **Aviso**
@@ -108,9 +121,9 @@ Un PDF puede venir manipulado para atacar al programa que lo abre. Por eso, tant
 
 ### ✅ Comprobar la descarga
 
-Todavía no hay ninguna versión publicada. Cuando la haya, podrás comprobar de tres formas que un archivo es el original, desde una terminal en la carpeta donde lo hayas descargado.
+Hay tres formas de comprobar que un archivo es el original, desde una terminal en la carpeta donde lo hayas descargado. `SHA256SUMS.txt` y los `.minisig` están en la [página de la última versión](https://github.com/danimagan/pdf-editable/releases/latest).
 
-**Suma SHA-256**, en PowerShell, con `SHA256SUMS.txt` en la misma carpeta. Si coincide, sale la línea con el nombre del archivo; si no sale nada, no lo abras:
+**Suma SHA-256**, en [PowerShell](https://github.com/PowerShell/PowerShell), con `SHA256SUMS.txt` en la misma carpeta. Si coincide, sale la línea con el nombre del archivo; si no sale nada, no lo abras:
 
 ```powershell
 Select-String (Get-FileHash <archivo>).Hash SHA256SUMS.txt
@@ -147,10 +160,9 @@ python -I herramientas/licencias.py                # reúne las licencias de ter
 powershell -ExecutionPolicy Bypass -File packaging/windows/empaquetar.ps1
 ```
 
-- **Instalador:** siempre en la carpeta de tu usuario, sin permisos de administrador. El icono en el escritorio y la orden `pdf-editable` en cualquier terminal son opcionales.
-- **Portable:** se descomprime y se abre. Avisa de las versiones nuevas, pero no se actualiza sola.
-
 ## 🪟 Abrir la ventana
+
+Desde el código:
 
 ```bash
 export PDF_EDITABLE_PDFIUM=recursos/win-x64
@@ -167,7 +179,13 @@ Los PDF que llegan así, o desde el menú contextual, mientras se convierten otr
 
 ## ▶️ Convertir desde la terminal
 
-Una carpeta entera, con una copia de los documentos de prueba:
+Si marcaste la casilla de la terminal al instalar, una carpeta entera se convierte así:
+
+```bash
+pdf-editable <carpeta>
+```
+
+Desde el código, con una copia de los documentos de prueba:
 
 ```bash
 cp -r tests/corpus ../prueba

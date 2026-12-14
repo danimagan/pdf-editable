@@ -1,6 +1,6 @@
 # 🧭 PDF Editable: instrucciones para Claude Code
 
-App para Windows 10 y 11 (64 bits), en [Rust](https://github.com/rust-lang/rust), que convertirá PDF digitales en español o catalán en PDF con el texto editable: cada línea, un campo de formulario. En desarrollo: la ventana y la orden de terminal ya convierten. Los escaneados se detectan y dan error, sin crear archivo: quedan para después de la 1.0.0. El estado por fases está en `README.md`.
+App para Windows 10 y 11 (64 bits), en [Rust](https://github.com/rust-lang/rust), que convierte PDF digitales en español o catalán en PDF con el texto editable: cada línea, un campo de formulario. Se usa con ventana o desde la terminal. La primera versión publicada es la 1.0.0. Los escaneados se detectan y dan error, sin crear archivo: quedan para una versión posterior. El estado por fases está en `README.md`.
 
 | Ruta | Qué es |
 |---|---|
@@ -97,7 +97,12 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w packaging/
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w packaging/windows/probar.ps1)"
 ```
 
-- **Publicar:** `.github/workflows/compilar.yml`, con una etiqueta `vX.Y.Z` igual a la versión de `Cargo.toml`. Necesita la sección de esa versión en `CHANGELOG.md` y los secrets `MINISIGN_SECRET_KEY` y `MINISIGN_PASSWORD` (ya puestos). La de la 1.0.0 está escrita, «sin publicar»: antes de poner la etiqueta, cambia eso por la fecha y sube la versión de `Cargo.toml`. Cuatro trabajos: `empaquetar`, `probar`, `firmar` (el único que usa la clave) y `publicar` (el único que puede escribir en el repositorio). Lanzado a mano, hace todo menos publicar: deja los paquetes como artefacto y ensaya las firmas, sin guardarlas.
+- **Publicar:** lo hace `.github/workflows/compilar.yml` al subir una etiqueta `vX.Y.Z`. Usa los secrets `MINISIGN_SECRET_KEY` y `MINISIGN_PASSWORD` (ya puestos). Antes de la etiqueta, en un commit:
+  1. **`CHANGELOG.md`:** la sección de la versión, arriba, con su fecha: `## 🎉 [X.Y.Z] - AAAA-MM-DD`. El workflow busca una línea que empiece por `## ` y contenga `[X.Y.Z]`, y su texto es el de la página de la Release.
+  2. **`Cargo.toml` y `Cargo.lock`:** la versión, igual que la de la etiqueta. `cargo check` sin `--locked` la pone en `Cargo.lock`.
+  3. **`README.md`:** la versión en los dos botones de «Descargar», en el texto y en la dirección.
+- **Lo publicado no se cambia:** en GitHub, las etiquetas `v*` no se pueden mover ni borrar, y las versiones publicadas son inmutables. Un fallo se corrige con otra versión.
+- **Trabajos de `compilar.yml`:** `empaquetar`, `probar`, `firmar` (el único que usa la clave) y `publicar` (el único que puede escribir en el repositorio). Lanzado a mano, hace todo menos publicar: deja los paquetes como artefacto y ensaya las firmas, sin guardarlas.
 - **Lo que usa la CI, fijado:** `compilar.yml` no usa caché, para que lo publicado se compile entero (`pruebas.yml`, sí). En todos los workflows, las acciones de GitHub van por su SHA, con la versión en un comentario. [Inno Setup](https://github.com/jrsoftware/issrc) se descarga en la versión 6.7.3 y se comprueba su suma SHA-256. Para subir cualquiera de ellos hay que cambiar a mano el SHA, o la versión y la suma.
 
 ## 📐 Reglas
