@@ -4,7 +4,7 @@ use crate::codigos::Traba;
 use crate::contenido::{Caja, Glifo, Interpretado, dentro, interpretar};
 use crate::escribir::{Campo, Incrustadas, Letras, campos};
 use crate::lector::{Pagina, tipo_de_pagina};
-use crate::limpiar::{Quitado, limpiar};
+use crate::limpiar::{Copiados, Quitado, limpiar, olvidar};
 use crate::lineas::{Leidas, Linea, agrupar};
 use crate::tipografia::Catalogo;
 use crate::{Error, Limites, codigos};
@@ -119,13 +119,14 @@ pub fn convertir(pdfium: &Pdfium, catalogo: &Catalogo, datos: &[u8], op: &Opcion
         a_tiempo()?;
         let mut nuevo = doc.clone();
         let mut fuentes = Incrustadas::new(&letras);
-        let mut todos = Vec::new();
+        let (mut todos, mut copiados) = (Vec::new(), Copiados::default());
         for (i, h) in paginas.iter_mut().enumerate() {
-            let hechos = h.escribir(&mut nuevo, i + 1, catalogo, &mut fuentes, op.enlaces_editables).map_err(|_| Error::PdfDanado)?;
+            let hechos = h.escribir(&mut nuevo, i + 1, catalogo, &mut fuentes, op.enlaces_editables, &mut copiados).map_err(|_| Error::PdfDanado)?;
             todos.extend(hechos);
         }
         let n = todos.len();
         fuentes.cerrar(&mut nuevo, todos).map_err(|_| Error::PdfDanado)?;
+        olvidar(&mut nuevo, &copiados);
         nuevo.prune_objects();
         let mut pdf = Vec::new();
         nuevo.save_to(&mut pdf).map_err(|_| Error::PdfDanado)?;
@@ -183,6 +184,13 @@ pub(crate) fn proteger(mut doc: Document, clave: &str) -> Option<Vec<u8>> {
     let mut pdf = Vec::new();
     doc.save_to(&mut pdf).ok()?;
     Some(pdf)
+}
+
+/// Los dibujos que nombra una página. De las que no se interpretan no se sabe cuáles usan.
+fn dibujos_de(doc: &Document, pagina: ObjectId) -> Vec<ObjectId> {
+    let Ok((propios, heredados)) = doc.get_page_resources(pagina) else { return Vec::new() };
+    let recursos = propios.into_iter().chain(heredados.iter().filter_map(|&r| doc.get_dictionary(r).ok()));
+    recursos.filter_map(|r| codigos::diccionario(doc, r.get(b"XObject").ok()?)).flat_map(|d| d.iter().filter_map(|(_, o)| o.as_reference().ok())).collect()
 }
 
 /// Una página durante la conversión.
@@ -270,8 +278,11 @@ impl Hoja {
         m
     }
 
-    fn escribir(&mut self, doc: &mut Document, numero: usize, catalogo: &Catalogo, fuentes: &mut Incrustadas, enlaces_editables: bool) -> lopdf::Result<Vec<Object>> {
-        let Some(p) = &self.interpretado else { return Ok(Vec::new()) };
+    fn escribir(&mut self, doc: &mut Document, numero: usize, catalogo: &Catalogo, fuentes: &mut Incrustadas, enlaces_editables: bool, copiados: &mut Copiados) -> lopdf::Result<Vec<Object>> {
+        let Some(p) = &self.interpretado else {
+            copiados.en_uso.extend(dibujos_de(doc, self.id));
+            return Ok(Vec::new());
+        };
         let fijos: &[Caja] = if enlaces_editables { &[] } else { &self.enlaces };
         self.lineas = agrupar(p, &self.leidas, fijos, &self.intocables, self.caja);
         // Un símbolo que no se podría volver a escribir se queda fijo en la página, y el resto de la línea se edita
@@ -290,7 +301,7 @@ impl Hoja {
         let quitar: HashSet<usize> = self.campos.iter().flat_map(|(l, _)| &self.lineas[*l].glifos).copied().collect();
         self.editables = quitar.iter().filter(|&&g| visible(&p.glifos[g])).count();
         let trazos: HashSet<usize> = self.campos.iter().filter_map(|(l, _)| self.lineas[*l].subrayado).collect();
-        p.reescribir(doc, self.id, &quitar, &trazos)?;
+        p.reescribir(doc, self.id, &quitar, &trazos, copiados)?;
         let nuevos: Vec<Object> = self.campos.iter().map(|(_, c)| c.id.into()).collect();
         if !nuevos.is_empty() {
             let mut notas = doc.get_dictionary(self.id).ok().and_then(|d| codigos::lista(doc, d, b"Annots")).cloned().unwrap_or_default();

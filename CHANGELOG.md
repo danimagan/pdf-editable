@@ -23,7 +23,7 @@ Hace falta Windows 10 (versión 1703 o posterior) o Windows 11, de 64 bits.
 
 - **Uno, varios o carpetas enteras:** suéltalos en la ventana y pulsa **Convertir**. De `recibo.pdf` sale `recibo-editable.pdf`, en la misma carpeta, y el original no se modifica.
 - **Cada línea de texto es un campo** que se puede cambiar, con la misma letra o una parecida.
-- **PDF con contraseña:** se convierten si la escribes. No se guarda.
+- **PDF con contraseña:** se convierten si la escribes. Se usa solo en ese PDF, salvo que marques probarla también en los demás protegidos. No se guarda.
 
 ### ✏️ Editor de campos
 
@@ -40,8 +40,9 @@ Hace falta Windows 10 (versión 1703 o posterior) o Windows 11, de 64 bits.
 ### 🔒 Seguridad y privacidad
 
 - **Tus documentos no salen del equipo.** La aplicación solo se conecta a internet para buscar versiones nuevas en GitHub y descargarlas si lo pides. La búsqueda automática se puede desactivar.
-- **Cada PDF se abre en un proceso aislado**, sin acceso a internet ni a tus archivos.
-- **La copia sale limpia:** sin JavaScript, adjuntos ni acciones peligrosas.
+- **Cada PDF se abre en un proceso aislado**, sin acceso a internet, a tus archivos ni a otros procesos como él. Tiene un [límite conocido](https://github.com/danimagan/pdf-editable#-seguridad): puede copiar lo que hay en la pantalla, aunque no enviarlo por internet.
+- **La copia sale limpia:** sin JavaScript, adjuntos ni acciones peligrosas. Otro proceso aislado, que no ha visto el original, lo repasa antes de guardarla.
+- **Sin copias ocultas del texto que se edita:** al cambiarlo en el editor de campos y guardar, el de antes desaparece del archivo. El título del documento, los marcadores y las descripciones de las imágenes se conservan.
 - **Actualizaciones firmadas:** solo se instalan si coinciden su suma SHA-256 y su firma [minisign](https://github.com/jedisct1/minisign).
 
 ### 📏 Límites

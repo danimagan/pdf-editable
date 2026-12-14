@@ -1,6 +1,6 @@
 // Las dos ventanas de «PDF Editable»: la principal, que convierte, y la del editor de campos.
 
-import { Button, LineEdit, Palette } from "std-widgets.slint";
+import { Button, CheckBox, LineEdit, Palette } from "std-widgets.slint";
 import { Dialogo, Estilo } from "estilo.slint";
 import { Actualizacion, Ajustes, Archivo, Pantalla } from "tipos.slint";
 import { PantallaInicio } from "pantallas/inicio.slint";
@@ -55,7 +55,9 @@ export component Ventana inherits Window {
     // Contraseña: de qué PDF, o vacío si no se pide ninguna
     in_out property <string> clave_de;
     in property <bool> clave_mala;
+    // Hay más PDF protegidos, y se ha marcado probarla también en ellos
     in property <bool> clave_para_mas;
+    property <bool> clave_para_todos;
     in property <bool> comprobando_clave;
 
     /// Mientras se convierte, en Configuración y en Acerca de no se puede soltar nada.
@@ -67,7 +69,8 @@ export component Ventana inherits Window {
     callback vaciar();
     callback quitar(int);
     callback pedir_clave(int);
-    callback dar_clave(string);
+    // Con `true`, si es buena se prueba también en los demás
+    callback dar_clave(string, bool);
     callback dejar_clave();
     callback forzar(int);
     callback convertir();
@@ -96,7 +99,10 @@ export component Ventana inherits Window {
     changed tamano_sistema => { root.aplicar(); }
     // Al cambiar de pantalla desaparece lo que tenía el foco: sin esto, los atajos dejarían de ir
     changed pantalla => { atajos.focus(); }
-    changed clave_de => { if (root.clave_de == "") { atajos.focus(); } }
+    changed clave_de => {
+        root.clave_para_todos = false;
+        if (root.clave_de == "") { atajos.focus(); }
+    }
 
     // Cambia en cada RePág (negativo) o AvPág (positivo), y la pantalla que se ve se desplaza
     property <int> paso_pagina;
@@ -220,23 +226,28 @@ export component Ventana inherits Window {
 
     if root.clave_de != "" : Dialogo {
         titulo: "PDF con contraseña";
-        texto: root.clave_mala ? "Contraseña incorrecta. Vuelve a escribirla." : "Escribe la contraseña de «" + root.clave_de + "». No se guarda." + (root.clave_para_mas ? " Se probará también en los demás PDF protegidos de la lista." : "");
+        texto: root.clave_mala ? "Contraseña incorrecta. Vuelve a escribirla." : "Escribe la contraseña de «" + root.clave_de + "». No se guarda.";
         clave := LineEdit {
             input_type: password;
             placeholder_text: "Contraseña";
             accessible_label: "Contraseña";
             init => { self.focus(); }
-            accepted(t) => { if (!root.comprobando_clave) { root.dar_clave(t); } }
+            accepted(t) => { if (!root.comprobando_clave) { root.dar_clave(t, root.clave_para_todos); } }
             key_pressed(e) => {
                 if (e.text == Key.Escape) { root.dejar_clave(); return accept; }
                 return reject;
             }
         }
+        if root.clave_para_mas : CheckBox {
+            height: max(self.preferred_height, 28px * Estilo.escala_texto);
+            text: "Probar también en los demás PDF protegidos";
+            checked <=> root.clave_para_todos;
+        }
         HorizontalLayout {
             alignment: end;
             spacing: 8px;
             Button { text: "Cancelar"; clicked => { root.dejar_clave(); } }
-            Button { text: "Aceptar"; primary: true; enabled: !root.comprobando_clave; clicked => { root.dar_clave(clave.text); } }
+            Button { text: "Aceptar"; primary: true; enabled: !root.comprobando_clave; clicked => { root.dar_clave(clave.text, root.clave_para_todos); } }
         }
     }
 }

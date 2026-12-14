@@ -106,8 +106,10 @@ struct Cola {
     buscando: usize,
     /// De cuál se está pidiendo la contraseña.
     pidiendo: Option<u64>,
-    /// Las contraseñas que se han escrito: cada una se prueba en todos los protegidos. Se olvidan al terminar.
+    /// Las contraseñas buenas que se ha pedido probar también en los demás protegidos. Se olvidan al terminar.
     claves: Vec<String>,
+    /// La que se está comprobando es una de esas, si resulta buena.
+    para_todos: bool,
     /// Lo que ha llegado mientras se convertía.
     esperan: Vec<PathBuf>,
     /// El primero de lo último que se convierte solo. Los de antes siguen en la lista porque nadie ha visto el resumen.
@@ -267,7 +269,11 @@ impl Trabajo {
                     c.pidiendo = None;
                     v.set_clave_de("".into());
                 }
-                if let Some(t) = clave.as_ref().filter(|t| !c.claves.contains(t)) {
+                // Una mala puede ser la de otra cosa: ni se guarda ni se prueba en los demás
+                if hecho.is_ok()
+                    && c.para_todos
+                    && let Some(t) = clave.as_ref().filter(|t| !c.claves.contains(t))
+                {
                     c.claves.push(t.clone());
                 }
                 let todas = c.claves.len();
@@ -361,8 +367,10 @@ impl Trabajo {
         });
     }
 
-    pub fn dar_clave(&self, clave: &str) {
+    /// Con `para_todos`, si es buena se prueba también en los demás.
+    pub fn dar_clave(&self, clave: &str, para_todos: bool) {
         let mut c = self.cola.borrow_mut();
+        c.para_todos = para_todos;
         let Some(id) = c.pidiendo else { return };
         let Some(ruta) = c.entrada(id).map(|e| e.ruta.clone()) else { return };
         self.ver().set_comprobando_clave(true);

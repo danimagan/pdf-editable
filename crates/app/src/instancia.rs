@@ -8,13 +8,12 @@
 //! proceso, aunque falle.
 
 use crate::ajustes;
-use std::ffi::OsStr;
 use std::fs::{File, TryLockError};
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
 use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -22,7 +21,9 @@ use std::time::{Duration, Instant};
 const ESPERA: Duration = Duration::from_secs(15);
 const PLAZO: Duration = Duration::from_secs(3);
 /// Lo que pueden ocupar las rutas.
-const MAXIMO: u64 = 4 << 20;
+const MAXIMO: usize = 4 << 20;
+/// Las conexiones que se atienden a la vez: Windows abre un proceso por cada archivo elegido.
+const MAXIMO_A_LA_VEZ: usize = 256;
 
 /// El puerto en el que escucha esta ventana.
 static PUERTO: OnceLock<u16> = OnceLock::new();
@@ -59,7 +60,13 @@ pub fn arrancar(pedido: &Pedido) -> Option<Option<Principal>> {
     let empezado = Instant::now();
     loop {
         match bloqueo.try_lock() {
-            Ok(()) => return Some(Some(Principal(bloqueo))),
+            Ok(()) => {
+                // Si la anterior se cerró mal, quedó apuntado un puerto que puede tener ya otro programa: nadie debe llamar ahí
+                if let Some(a) = archivo() {
+                    let _ = std::fs::remove_file(a);
+                }
+                return Some(Some(Principal(bloqueo)));
+            }
             Err(TryLockError::WouldBlock) if empezado.elapsed() < ESPERA => {}
             Err(_) => return Some(None),
         }
@@ -81,7 +88,8 @@ fn pasar(pedido: &Pedido) -> Option<()> {
     mensaje.extend(if pedido.desde_menu { b"\0menu" } else { b"\0    " });
     for r in &pedido.rutas {
         mensaje.push(0);
-        mensaje.extend(r.as_os_str().as_encoded_bytes());
+        // Si el nombre tiene algo que no es texto, llega cambiado: la ventana dirá que no encuentra el archivo
+        mensaje.extend(r.to_string_lossy().as_bytes());
     }
     crate::sistema::dejar_ponerse_delante();
     c.write_all(&mensaje).ok()?;
@@ -92,7 +100,7 @@ fn pasar(pedido: &Pedido) -> Option<()> {
 }
 
 /// Esta es la ventana abierta: avisa, desde otro hilo, de lo que le pasen. Sin rutas, solo se ha vuelto a abrir la app.
-pub fn escuchar(al_recibir: impl Fn(Pedido) + Send + 'static) {
+pub fn escuchar(al_recibir: impl Fn(Pedido) + Send + Sync + 'static) {
     let Ok(escucha) = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)) else { return };
     let (Some(ruta), Ok(direccion)) = (archivo(), escucha.local_addr()) else { return };
     let clave = clave_nueva();
@@ -100,31 +108,58 @@ pub fn escuchar(al_recibir: impl Fn(Pedido) + Send + 'static) {
         return;
     }
     let _ = PUERTO.set(direccion.port());
+    let atender = Arc::new(move |c| {
+        if let Some(p) = leer(c, &clave) {
+            al_recibir(p);
+        }
+    });
     std::thread::spawn(move || {
-        for c in escucha.incoming().flatten() {
-            // Al cerrarse no contesta: la otra lo vuelve a intentar hasta ser ella la principal
-            if CERRANDO.load(Ordering::SeqCst) {
-                continue;
-            }
-            if let Some(p) = leer(c, &clave) {
-                al_recibir(p);
+        // Cada una en su hilo: una que no termina de hablar no hace esperar a las demás
+        let a_la_vez = Arc::new(());
+        for c in escucha.incoming().flatten().filter(|_| !CERRANDO.load(Ordering::SeqCst)) {
+            if Arc::strong_count(&a_la_vez) <= MAXIMO_A_LA_VEZ {
+                let (atender, turno) = (atender.clone(), a_la_vez.clone());
+                std::thread::spawn(move || {
+                    atender(c);
+                    drop(turno);
+                });
             }
         }
     });
 }
 
 fn leer(mut c: TcpStream, clave: &str) -> Option<Pedido> {
-    c.set_read_timeout(Some(PLAZO)).ok()?;
-    let mut datos = Vec::new();
-    (&mut c).take(MAXIMO).read_to_end(&mut datos).ok()?;
-    let mut partes = datos.split(|b| *b == 0);
-    let suya = partes.next()?;
-    // Se comparan enteras: lo que se tarda no dice cuánto se ha acertado
-    if suya.len() != clave.len() || suya.iter().zip(clave.as_bytes()).fold(0, |d, (a, b)| d | (a ^ b)) != 0 {
+    let empezado = Instant::now();
+    // Lo que llegue, sin pasar del plazo entre todo
+    let mut leer = |b: &mut [u8]| {
+        c.set_read_timeout(Some(PLAZO.checked_sub(empezado.elapsed()).filter(|q| !q.is_zero())?)).ok()?;
+        c.read(b).ok()
+    };
+    // Primero la clave. Se compara entera: lo que se tarda no dice cuánto se ha acertado
+    let (mut suya, mut van) = (vec![0; clave.len()], 0);
+    while van < suya.len() {
+        van += leer(&mut suya[van..]).filter(|n| *n > 0)?;
+    }
+    if suya.iter().zip(clave.as_bytes()).fold(0, |d, (a, b)| d | (a ^ b)) != 0 {
         return None;
     }
+    let (mut datos, mut trozo) = (Vec::new(), [0; 8192]);
+    loop {
+        match leer(&mut trozo)? {
+            0 => break,
+            n => datos.extend(&trozo[..n]),
+        }
+        if datos.len() > MAXIMO {
+            return None;
+        }
+    }
+    let mut partes = datos.strip_prefix(&[0])?.split(|b| *b == 0);
     let desde_menu = partes.next()? == b"menu";
-    let rutas = partes.filter_map(|p| std::str::from_utf8(p).ok()).map(|p| PathBuf::from(OsStr::new(p))).collect();
+    let rutas = partes.map(|p| PathBuf::from(String::from_utf8_lossy(p).into_owned())).collect();
+    // Al cerrarse no contesta: la otra lo vuelve a intentar hasta ser ella la principal
+    if CERRANDO.load(Ordering::SeqCst) {
+        return None;
+    }
     c.write_all(b"ok").ok()?;
     Some(Pedido { rutas, desde_menu })
 }

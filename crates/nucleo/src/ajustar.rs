@@ -310,6 +310,12 @@ impl Editor {
     /// mismo que al convertir: JavaScript, adjuntos, acciones peligrosas y firmas digitales que otro programa haya puesto.
     pub fn guardar(&self, cambios: &Cambios, limpio: bool) -> Result<Vec<u8>, Error> {
         let mut doc = self.aplicar(cambios).ok_or(Error::PdfDanado)?;
+        // El valor de fábrica de un campo es el texto de antes de cambiarlo
+        for p in &self.campos {
+            if let Some(c) = self.generacion(p.id).and_then(|g| doc.get_dictionary_mut((p.id, g)).ok()) {
+                c.remove(b"DV");
+            }
+        }
         if limpio {
             crate::limpiar::limpiar(&mut doc).map_err(|_| Error::PdfDanado)?;
             doc.prune_objects();

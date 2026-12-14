@@ -132,8 +132,25 @@ impl Editor {
     /// Cómo queda una página con los cambios, a `escala` píxeles por punto.
     pub fn dibujar(&self, cambios: &Cambios, pagina: usize, escala: f32) -> Result<Imagen, Error> {
         match self.pedir(Orden::Dibujar { cambios: cambios.clone(), pagina, escala }, None)? {
-            (Respuesta::Imagen { ancho, alto }, pixeles) if pixeles.len() as u64 == 3 * ancho as u64 * alto as u64 => Ok(Imagen { ancho, alto, pixeles }),
+            (Respuesta::Imagen { ancho, alto }, pixeles) if bien_medida(ancho, alto, pixeles.len()) => Ok(Imagen { ancho, alto, pixeles }),
             _ => Err(Error::Detenido),
         }
+    }
+}
+
+/// Tiene justo los píxeles que dice. Lo que mide lo dice el proceso aislado: multiplicado puede no caber en un número.
+fn bien_medida(ancho: u32, alto: u32, bytes: usize) -> bool {
+    ancho > 0 && alto > 0 && (ancho as u64 * alto as u64).checked_mul(3) == Some(bytes as u64)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn la_imagen_mide_lo_que_dice() {
+        use super::bien_medida;
+        assert!(bien_medida(2, 5, 30));
+        assert!(!bien_medida(2, 5, 29) && !bien_medida(0, 5, 0) && !bien_medida(5, 0, 0));
+        // Por tres, da la vuelta y sale justo ese número de bytes
+        assert!(!bien_medida(2_272_212_871, 2_706_134_962, 248_936_090));
     }
 }

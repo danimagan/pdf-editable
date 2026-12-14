@@ -9,11 +9,14 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
 
-pub struct Hijo(Mutex<Child>);
+pub struct Hijo {
+    proceso: Mutex<Child>,
+    pub numero: u32,
+}
 
 impl Hijo {
     pub fn matar(&self) {
-        if let Ok(mut h) = self.0.lock() {
+        if let Ok(mut h) = self.proceso.lock() {
             let _ = h.kill();
             let _ = h.wait();
         }
@@ -23,7 +26,8 @@ impl Hijo {
 pub fn lanzar(t: &Taller) -> Option<(Hijo, Canal, PathBuf)> {
     let mut h = Command::new(&t.programa).arg(ARGUMENTO).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().ok()?;
     let canal = Canal { entrada: File::from(OwnedFd::from(h.stdout.take()?)), salida: File::from(OwnedFd::from(h.stdin.take()?)) };
-    Some((Hijo(Mutex::new(h)), canal, t.pdfium.clone()))
+    let numero = h.id();
+    Some((Hijo { proceso: Mutex::new(h), numero }, canal, t.pdfium.clone()))
 }
 
 pub fn quitar_identidad() {}

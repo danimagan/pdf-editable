@@ -32,4 +32,13 @@ fn convierte_los_documentos_inventados() {
         assert!(std::fs::read(carpeta.join(format!("{n}-editable.pdf"))).unwrap().starts_with(b"%PDF-"));
     }
     std::fs::remove_dir_all(&carpeta).unwrap();
+
+    // Si el proceso que convierte devolviera algo peligroso, el que lo repasa lo quita
+    let taller = aislado::Taller { programa: env!("CARGO_BIN_EXE_pdf-editable").into(), pdfium: std::path::absolute(nucleo::buscar_pdfium(Some(&raiz.join(recursos))).unwrap()).unwrap() };
+    let peligroso = std::fs::read(raiz.join("tests/corpus/rebut-javascript-ca.pdf")).unwrap();
+    let limpio = aislado::Proceso::nuevo(&taller).unwrap().repasar(&peligroso, None, None).unwrap();
+    for resto in [&b"JavaScript"[..], b"Launch", b"EmbeddedFile", b"OpenAction"] {
+        let hay = |v: &[u8]| v.windows(resto.len()).any(|w| w == resto);
+        assert!(hay(&peligroso) && !hay(&limpio), "{}", String::from_utf8_lossy(resto));
+    }
 }

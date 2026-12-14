@@ -42,11 +42,12 @@ impl Taller {
 }
 
 /// Lanza el proceso y da sus tuberías sin más, para las pruebas del aislamiento: por dónde se lee y por dónde se escribe.
-/// Se cierra al soltar lo primero.
+/// Se cierra al soltar lo primero. Lo último es su número en Windows.
 #[doc(hidden)]
-pub fn lanzar_en_crudo(t: &Taller) -> Option<(Box<dyn std::any::Any>, std::fs::File, std::fs::File)> {
+pub fn lanzar_en_crudo(t: &Taller) -> Option<(Box<dyn std::any::Any>, std::fs::File, std::fs::File, u32)> {
     let (hijo, canal, _) = sistema::lanzar(t)?;
-    Some((Box::new(hijo), canal.entrada, canal.salida))
+    let numero = hijo.numero;
+    Some((Box::new(hijo), canal.entrada, canal.salida, numero))
 }
 
 /// Está abierta la ventana principal. El instalador y el desinstalador lo miran antes de tocar los archivos.

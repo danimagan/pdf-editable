@@ -63,8 +63,11 @@ pub struct Letra {
     pub derivada: bool,
 }
 
-/// Lo más que puede ocupar lo que llega de una vez: un proceso aislado con malas intenciones no llena la memoria.
+/// Lo más que pueden ocupar los bytes del archivo o de la imagen: un proceso aislado con malas intenciones no llena la
+/// memoria.
 const MAXIMO: u32 = 1 << 30;
+/// Y el propio mensaje. Menos, porque al leerlo ocupa varias veces más. Da para los campos de miles de páginas.
+const MAXIMO_MENSAJE: u32 = 64 << 20;
 
 /// Las dos tuberías por las que habla un proceso.
 pub struct Canal {
@@ -75,8 +78,8 @@ pub struct Canal {
 impl Canal {
     pub fn enviar(&mut self, mensaje: &impl Serialize, datos: &[u8]) -> io::Result<()> {
         let m = postcard::to_stdvec(mensaje).map_err(io::Error::other)?;
-        for parte in [&m[..], datos] {
-            let n = u32::try_from(parte.len()).ok().filter(|n| *n <= MAXIMO).ok_or(io::ErrorKind::FileTooLarge)?;
+        for (parte, maximo) in [(&m[..], MAXIMO_MENSAJE), (datos, MAXIMO)] {
+            let n = u32::try_from(parte.len()).ok().filter(|n| *n <= maximo).ok_or(io::ErrorKind::FileTooLarge)?;
             self.salida.write_all(&n.to_le_bytes())?;
             self.salida.write_all(parte)?;
         }
@@ -84,15 +87,15 @@ impl Canal {
     }
 
     pub fn recibir<T: DeserializeOwned>(&mut self) -> io::Result<(T, Vec<u8>)> {
-        let m = self.parte()?;
-        Ok((postcard::from_bytes(&m).map_err(io::Error::other)?, self.parte()?))
+        let m = self.parte(MAXIMO_MENSAJE)?;
+        Ok((postcard::from_bytes(&m).map_err(io::Error::other)?, self.parte(MAXIMO)?))
     }
 
-    fn parte(&mut self) -> io::Result<Vec<u8>> {
+    fn parte(&mut self, maximo: u32) -> io::Result<Vec<u8>> {
         let mut n = [0; 4];
         self.entrada.read_exact(&mut n)?;
         let n = u32::from_le_bytes(n);
-        if n > MAXIMO {
+        if n > maximo {
             return Err(io::ErrorKind::FileTooLarge.into());
         }
         // La memoria se pide según llega, no por lo que diga el tamaño
@@ -137,5 +140,8 @@ mod tests {
         assert!(!leer(&[0xFF; 8]));
         assert!(!leer(&[0, 0, 0, 0x20, 1, 2, 3]));
         assert!(!leer(&[1, 0, 0, 0, 200, 0, 0, 0, 0]));
+        // Un mensaje enorme, aunque llegue entero: `Listo` y relleno
+        let con = |n: u32| [&n.to_le_bytes()[..], &vec![0; n as usize], &[0; 4]].concat();
+        assert!(leer(&con(1)) && leer(&con(MAXIMO_MENSAJE)) && !leer(&con(MAXIMO_MENSAJE + 1)));
     }
 }

@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use crate::codigos::{diccionario, lista, nombre, numeros};
 use crate::contenido::Matriz;
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 /// Lo que se ha quitado, para contarlo en el resumen.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -33,14 +33,18 @@ pub fn limpiar(doc: &mut Document) -> lopdf::Result<Quitado> {
     aplanar_firmas(doc)?;
 
     // Acciones: se vacían las prohibidas, estén donde estén
+    let indice = Indice::leer(doc);
     for o in doc.objects.values_mut() {
-        desactivar(o, &mut q);
+        desactivar(o, &indice, &mut q);
     }
     let paginas: Vec<ObjectId> = doc.page_iter().collect();
     for p in paginas {
         let Some(notas) = doc.get_dictionary(p).ok().and_then(|d| lista(doc, d, b"Annots")).cloned() else { continue };
         let permitida = |o: &Object| diccionario(doc, o).is_some_and(|d| !NOTAS_PROHIBIDAS.contains(&nombre(doc, d, b"Subtype").as_str()));
-        let quedan: Vec<Object> = notas.iter().filter(|o| permitida(o)).cloned().collect();
+        // El globo de una nota quitada apunta a ella: sin él, tampoco queda dentro del archivo
+        let quitadas: HashSet<ObjectId> = notas.iter().filter(|o| !permitida(o)).filter_map(|o| o.as_reference().ok()).collect();
+        let suya = |o: &Object| diccionario(doc, o).and_then(|d| d.get(b"Parent").ok()?.as_reference().ok()).is_some_and(|p| quitadas.contains(&p));
+        let quedan: Vec<Object> = notas.iter().filter(|o| permitida(o) && !suya(o)).cloned().collect();
         if quedan.len() != notas.len() {
             q.adjuntos = true;
             doc.get_dictionary_mut(p)?.set("Annots", quedan);
@@ -48,9 +52,14 @@ pub fn limpiar(doc: &mut Document) -> lopdf::Result<Quitado> {
     }
 
     let mut catalogo = doc.catalog()?.clone();
-    // La acción de apertura solo se conserva si lleva a una página
-    if catalogo.get(b"OpenAction").ok().and_then(|o| diccionario(doc, o)).is_some_and(|d| nombre(doc, d, b"S") != "GoTo") {
-        catalogo.remove(b"OpenAction");
+    // La acción de apertura solo se conserva si lleva a una página, y sin las que tenga encadenadas
+    if let Some(mut a) = catalogo.get(b"OpenAction").ok().and_then(|o| diccionario(doc, o)).cloned() {
+        if nombre(doc, &a, b"S") == "GoTo" {
+            a.remove(b"Next");
+            catalogo.set("OpenAction", a);
+        } else {
+            catalogo.remove(b"OpenAction");
+        }
     }
     if let Some(mut nombres) = catalogo.get(b"Names").ok().and_then(|o| diccionario(doc, o)).cloned() {
         q.activo |= nombres.remove(b"JavaScript").is_some();
@@ -80,25 +89,159 @@ pub fn limpiar(doc: &mut Document) -> lopdf::Result<Quitado> {
     Ok(q)
 }
 
-/// Quita las claves que lanzan algo solas y vacía las acciones prohibidas.
-fn desactivar(o: &mut Object, q: &mut Quitado) {
+/// Lo que hace falta saber de los demás objetos para limpiar uno: cualquier valor puede estar en otro.
+struct Indice {
+    nombres: HashMap<ObjectId, String>,
+    /// Los flujos, y los diccionarios con los archivos de un adjunto (`/EF`).
+    flujos: HashSet<ObjectId>,
+    adjuntos: HashSet<ObjectId>,
+}
+
+impl Indice {
+    fn leer(doc: &Document) -> Indice {
+        let mut i = Indice { nombres: HashMap::new(), flujos: HashSet::new(), adjuntos: HashSet::new() };
+        // Un objeto puede ser, a su vez, una referencia a otro
+        let reales = || doc.objects.iter().filter_map(|(id, o)| Some((*id, doc.dereference(o).ok()?.1)));
+        for (id, o) in reales() {
+            match o {
+                Object::Name(n) => drop(i.nombres.insert(id, String::from_utf8_lossy(n).into_owned())),
+                Object::Stream(_) => drop(i.flujos.insert(id)),
+                _ => {}
+            }
+        }
+        i.adjuntos = reales().filter(|(_, o)| i.son_archivos(o)).map(|(id, _)| id).collect();
+        i
+    }
+
+    fn nombre(&self, d: &Dictionary, clave: &[u8]) -> String {
+        match d.get(clave) {
+            Ok(Object::Name(n)) => String::from_utf8_lossy(n).into_owned(),
+            Ok(Object::Reference(id)) => self.nombres.get(id).cloned().unwrap_or_default(),
+            _ => String::new(),
+        }
+    }
+
+    /// Es el `/EF` de un adjunto, y no un recurso de la página que se llama igual.
+    fn son_archivos(&self, o: &Object) -> bool {
+        match o {
+            Object::Reference(id) => self.adjuntos.contains(id),
+            Object::Dictionary(d) => ["F", "UF", "DOS", "Mac", "Unix"].iter().any(|k| d.get(k.as_bytes()).and_then(Object::as_reference).is_ok_and(|id| self.flujos.contains(&id))),
+            _ => false,
+        }
+    }
+}
+
+/// Quita las claves que lanzan algo solas y los archivos adjuntos, y vacía las acciones prohibidas.
+fn desactivar(o: &mut Object, indice: &Indice, q: &mut Quitado) {
     let d = match o {
-        Object::Array(v) => return v.iter_mut().for_each(|x| desactivar(x, q)),
+        Object::Array(v) => return v.iter_mut().for_each(|x| desactivar(x, indice, q)),
         Object::Dictionary(d) => d,
         Object::Stream(s) => &mut s.dict,
         _ => return,
     };
     q.activo |= d.remove(b"AA").is_some();
-    let tipo = d.get(b"S").and_then(Object::as_name).map(|n| String::from_utf8_lossy(n).into_owned()).unwrap_or_default();
-    if ACCIONES_PROHIBIDAS.contains(&tipo.as_str()) && d.get(b"Type").and_then(Object::as_name).ok() != Some(b"StructElem") {
+    // JavaScript va en `/JS`, sea cual sea la acción que diga ser
+    if d.has(b"S") && d.remove(b"JS").is_some() {
         q.activo = true;
-        // Una acción a ninguna parte: los lectores no hacen nada
-        *d = lopdf::dictionary! { "S" => "Named", "N" => "Ninguna" };
-        return;
+    }
+    if d.get(b"EF").is_ok_and(|o| indice.son_archivos(o)) {
+        q.adjuntos = true;
+        d.remove(b"EF");
+        d.remove(b"RF");
+    }
+    if ACCIONES_PROHIBIDAS.contains(&indice.nombre(d, b"S").as_str()) {
+        if d.get(b"Type").and_then(Object::as_name).ok() == Some(b"StructElem") {
+            // Una parte de la estructura puede llamarse igual, pero también puede ser una acción disfrazada
+            d.set("S", "NonStruct");
+        } else {
+            q.activo = true;
+            // Una acción a ninguna parte: los lectores no hacen nada
+            *d = lopdf::dictionary! { "S" => "Named", "N" => "Ninguna" };
+            return;
+        }
     }
     for (_, x) in d.iter_mut() {
-        desactivar(x, q);
+        desactivar(x, indice, q);
     }
+}
+
+/// Los dibujos reutilizables que se han copiado sin el texto que ahora va en los campos.
+#[derive(Default)]
+pub struct Copiados {
+    pub originales: HashSet<ObjectId>,
+    pub copias: Vec<ObjectId>,
+    /// Los que alguna página sigue dibujando.
+    pub en_uso: HashSet<ObjectId>,
+    /// Las marcas que repetían ese texto y están en otro objeto.
+    pub marcas: HashSet<ObjectId>,
+}
+
+/// Quita las copias ocultas del texto que ha pasado a los campos: si no, quien recibiera el PDF vería lo que decía antes
+/// de cambiarlo.
+pub fn olvidar(doc: &mut Document, copiados: &Copiados) {
+    // Los dibujos de los que ya hay una copia sin ese texto
+    let fuera: HashSet<ObjectId> = copiados.originales.difference(&copiados.en_uso).copied().collect();
+    let con_recursos = |o: &Object| o.as_dict().is_ok_and(|d| matches!(d.get(b"Type").and_then(Object::as_name), Ok(b"Page" | b"Pages")));
+    let sitios: Vec<ObjectId> = doc.objects.iter().filter(|(_, o)| con_recursos(o)).map(|(id, _)| *id).chain(copiados.copias.iter().copied()).collect();
+    for id in sitios {
+        let dueno = match doc.get_object(id) {
+            Ok(Object::Dictionary(d)) => d,
+            Ok(Object::Stream(s)) => &s.dict,
+            _ => continue,
+        };
+        let Some(recursos) = dueno.get(b"Resources").ok().and_then(|o| diccionario(doc, o)) else { continue };
+        let Some(dibujos) = recursos.get(b"XObject").ok().and_then(|o| diccionario(doc, o)) else { continue };
+        let sobra = |o: &Object| o.as_reference().is_ok_and(|id| fuera.contains(&id));
+        if !dibujos.iter().any(|(_, o)| sobra(o)) {
+            continue;
+        }
+        let quedan: Dictionary = dibujos.iter().filter(|(_, o)| !sobra(o)).map(|(k, o)| (k.clone(), o.clone())).collect();
+        let mut recursos = recursos.clone();
+        recursos.set("XObject", quedan);
+        match doc.get_object_mut(id) {
+            Ok(Object::Dictionary(d)) => d.set("Resources", recursos),
+            Ok(Object::Stream(s)) => s.dict.set("Resources", recursos),
+            _ => {}
+        }
+    }
+    for id in &copiados.marcas {
+        if let Ok(d) = doc.get_dictionary_mut(*id)
+            && let Some(limpio) = marca_sin_texto(d)
+        {
+            *d = limpio;
+        }
+    }
+    doc.objects.values_mut().for_each(olvidar_en);
+}
+
+/// El texto de las partes de la estructura, las miniaturas y lo que se guardan otros programas para ellos.
+fn olvidar_en(o: &mut Object) {
+    let d = match o {
+        Object::Array(v) => return v.iter_mut().for_each(olvidar_en),
+        Object::Dictionary(d) => d,
+        Object::Stream(s) => &mut s.dict,
+        _ => return,
+    };
+    d.remove(b"PieceInfo");
+    d.remove(b"ActualText");
+    let es = |k: &[u8], n: &[u8]| d.get(k).and_then(Object::as_name).is_ok_and(|v| v == n);
+    if es(b"Type", b"Page") {
+        d.remove(b"Thumb");
+    } else if es(b"Type", b"StructElem") || (d.has(b"S") && d.has(b"P") && (d.has(b"K") || d.has(b"Pg"))) {
+        // La descripción de una imagen no es texto de la página
+        if !es(b"S", b"Figure") && !es(b"S", b"Formula") {
+            d.remove(b"Alt");
+        }
+        d.remove(b"E");
+        d.remove(b"T");
+    }
+    d.iter_mut().for_each(|(_, x)| olvidar_en(x));
+}
+
+/// La marca de un trozo de la página, sin el texto que repita. `None` si no repite ninguno.
+pub fn marca_sin_texto(d: &Dictionary) -> Option<Dictionary> {
+    let sobra = |k: &[u8]| matches!(k, b"ActualText" | b"Alt" | b"E");
+    d.iter().any(|(k, _)| sobra(k)).then(|| d.iter().filter(|(k, _)| !sobra(k)).map(|(k, o)| (k.clone(), o.clone())).collect())
 }
 
 /// Las firmas puestas dejan de ser un campo: su recuadro pasa a formar parte de la página.

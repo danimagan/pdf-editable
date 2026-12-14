@@ -73,11 +73,15 @@ fn servidor(archivos: Archivos, peticiones: Arc<AtomicUsize>) -> String {
     base
 }
 
+fn firmar(clave: &KeyPair, datos: &[u8], nombre: &str) -> String {
+    minisign::sign(Some(&clave.pk), &clave.sk, datos, Some(&format!("timestamp:1\tfile:{nombre}\thashed")), None).unwrap().to_string()
+}
+
 /// Publica una versión con su firma y sus sumas. `estropear` cambia algo antes.
 fn publicar(archivos: &Archivos, base: &str, clave: &KeyPair, v: Version, estropear: impl FnOnce(&mut Vec<u8>, &mut String, &mut String)) {
     let (nombre, mut datos) = (v.instalador(), vec![7u8; 3 << 20]);
     let mut sumas = format!("{}  {nombre}\n", Sha256::digest(&datos).iter().map(|b| format!("{b:02x}")).collect::<String>());
-    let mut firma = minisign::sign(Some(&clave.pk), &clave.sk, &datos[..], Some(&format!("timestamp:1\tfile:{nombre}\thashed")), None).unwrap().to_string();
+    let mut firma = firmar(clave, &datos, &nombre);
     estropear(&mut datos, &mut sumas, &mut firma);
     let recurso = |n: &str| format!(r#"{{"name": "{n}", "size": 1, "browser_download_url": "{base}/repo/releases/download/v{v}/{n}"}}"#);
     let lista = [recurso(&nombre), recurso(&format!("{nombre}.minisig")), recurso("SHA256SUMS.txt")].join(",");
@@ -207,19 +211,21 @@ fn de_buscar_a_instalar() {
     assert!(!p.v.get_actualizacion().visible);
 
     // Nada que no sea auténtico: otro contenido, aunque cuadre la suma; otra suma; otra clave; la firma de otro archivo
-    type Estropear = fn(&mut Vec<u8>, &mut String, &mut String, &KeyPair);
-    let cambios: [(&str, Estropear); 4] = [
-        ("contenido", |d, s, _, _| {
+    type Estropear = fn(&mut Vec<u8>, &mut String, &mut String, &KeyPair, &KeyPair);
+    let cambios: [(&str, Estropear); 5] = [
+        ("contenido", |d, s, _, _, _| {
             d[1000] ^= 1;
             let suma: String = Sha256::digest(&*d).iter().map(|b| format!("{b:02x}")).collect();
             s.replace_range(..64, &suma);
         }),
-        ("suma", |_, s, _, _| s.replace_range(..64, &"0".repeat(64))),
-        ("clave", |d, _, f, otra| *f = minisign::sign(Some(&otra.pk), &otra.sk, &d[..], Some(f.lines().nth(2).unwrap().trim_start_matches("trusted comment: ")), None).unwrap().to_string()),
-        ("nombre", |_, _, f, _| *f = f.replace("-windows-", "-otro-")),
+        ("suma", |_, s, _, _, _| s.replace_range(..64, &"0".repeat(64))),
+        ("clave", |d, _, f, _, otra| *f = firmar(otra, d, &Version(Version::actual().0, Version::actual().1 + 1, 0).instalador())),
+        ("comentario", |_, _, f, _, _| *f = f.replace("-windows-", "-otro-")),
+        // Firmado de verdad, pero es el de una versión anterior con el nombre cambiado
+        ("nombre", |d, _, f, clave, _| *f = firmar(clave, d, &Version::actual().instalador())),
     ];
     for (que, estropear) in cambios {
-        publicar(&archivos, &base, &clave, nueva, |d, s, f| estropear(d, s, f, &otra));
+        publicar(&archivos, &base, &clave, nueva, |d, s, f| estropear(d, s, f, &clave, &otra));
         p.v.invoke_buscar_actualizaciones();
         p.esperar("versión nueva");
         p.v.invoke_actualizar();

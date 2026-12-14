@@ -37,7 +37,7 @@ Para **copiar campos** en el editor, elige uno o varios y pulsa **Copiar** (`Ctr
 
 | En la lista | Qué pasa |
 |---|---|
-| 🔑 Protegido con contraseña | Se convierte si la escribes en **Contraseña…**. Se prueba también en los demás protegidos de la lista, incluidos los que añadas después; si uno tiene otra, escríbela en el suyo. No se guarda: se olvida al terminar |
+| 🔑 Protegido con contraseña | Se convierte si la escribes en **Contraseña…**. Se usa solo en ese PDF. Si hay más protegidos, puedes marcar **Probar también en los demás PDF protegidos**: si es buena, se prueba en el resto de la lista y en los que añadas después. No se guarda: se olvida al terminar |
 | 📚 Más de 30 páginas | Se convierte si pulsas **Convertir igualmente** |
 | ✍️ Firmado digitalmente | Se convierte, pero la copia pierde la firma |
 | 📄 Ya tiene su editable | Se deja como está |
@@ -63,7 +63,7 @@ Al activarlo aparece **Al usar el menú contextual**, donde puedes elegir **Conv
 | PDF digitales | ⏳ En curso |
 | Tipografía | ⏳ En curso |
 | Aplicación con ventana: la conversión, el segundo plano, la configuración, el editor, el icono y las actualizaciones están programados, y la conversión, probada a mano; falta publicar la primera versión para probar las actualizaciones de verdad | ⏳ En curso |
-| Seguridad: los PDF ya se abren en un proceso aislado y las pruebas con PDF deformados están hechas; falta la auditoría | ⏳ En curso |
+| Seguridad: los PDF ya se abren en un proceso aislado, y las pruebas con PDF deformados y una revisión de seguridad propia están hechas | ⏳ En curso |
 | Publicación de la versión 1.0.0: el instalador y la versión portable están programados y probados en Windows, la clave de firma, creada, y la lista de cambios, escrita; falta publicarla | ⏳ En curso |
 | PDF escaneados | ⚪ Después de la 1.0.0 |
 
@@ -83,13 +83,16 @@ Un PDF puede venir manipulado para atacar al programa que lo abre. Por eso, tant
 
 | Ese proceso | |
 |---|---|
-| ❌ No puede | Conectarse a internet, ver ni cambiar tus archivos, ni abrir otros programas |
-| ✅ Puede | Trabajar con el PDF y las fuentes que le da la aplicación, y leer archivos comunes de Windows, como las fuentes del sistema |
+| ❌ No puede | Conectarse a internet, ver ni cambiar tus archivos, abrir otros programas, ni entrar en la aplicación o en otro proceso como él |
+| ✅ Puede | Trabajar con el PDF y las fuentes que le da la aplicación, y leer archivos comunes de Windows, como las fuentes del sistema. También, copiar lo que hay en la pantalla (ver el aviso de abajo) |
 | ⏱️ Tiene un tope | 2 GB de memoria y un tiempo máximo |
 
 - **Siempre activo:** si Windows no deja crear ese proceso, el PDF no se abre.
-- **Al convertir:** el editable sale sin JavaScript, adjuntos ni acciones peligrosas, como abrir programas.
+- **Al convertir:** el editable sale sin JavaScript, adjuntos ni acciones peligrosas, como abrir programas. Antes de guardarlo, otro proceso aislado nuevo, que no ha visto el original, repite la limpieza. Añade entre 10 y 30 milésimas de segundo por PDF.
 - **Al guardar desde el editor:** esa misma limpieza es opcional y viene apagada. Se activa en **Configuración**.
+- **Sin copias ocultas del texto que se edita:** el editable no las lleva, ni en textos alternativos, ni en miniaturas, ni en los dibujos originales, ni en datos internos de otros programas. Al cambiar un texto en el editor de campos y guardar, el de antes desaparece del archivo.
+  - **Lo que se conserva:** las descripciones de las imágenes, el título del documento y los marcadores. Si repiten un dato que has cambiado, ahí sigue el de antes.
+  - **Si lo cambias con otro programa,** también [Chrome](https://www.google.com/chrome/), depende de él: puede guardar a su manera lo anterior.
 - **Conexión a internet:** la aplicación solo se conecta para buscar en GitHub si hay una versión nueva y descargarla si lo pides (todavía no hay ninguna publicada). Busca al abrirse, una vez al día como mucho, y no envía nada tuyo ni de tus documentos. La búsqueda al abrir se desactiva en **Configuración › Aplicación**, donde también está **Buscar ahora**.
 - **Lo que deja en tu equipo:** la configuración (`%APPDATA%\PDF Editable\config.toml`), sin contraseñas ni nombres de documentos, y una carpeta que Windows reserva a ese proceso, la única donde puede escribir (`%LOCALAPPDATA%\Packages\dmgtools.pdf-editable.aislado`). Si usas la aplicación desde una carpeta de red o algunas memorias USB, también una copia de sus archivos en `%LOCALAPPDATA%\PDF Editable\aislado`.
   - **Para abrir una sola ventana:** dos archivos pequeños en `%APPDATA%\PDF Editable`: `instancia`, que se borra al cerrar la aplicación, e `instancia.bloqueo`, vacío. Si la abres otra vez, la nueva le pasa sus PDF a la que ya estaba por una conexión dentro del propio equipo (`127.0.0.1`), protegida con una clave al azar.
@@ -100,6 +103,8 @@ Un PDF puede venir manipulado para atacar al programa que lo abre. Por eso, tant
 > ⚠️ **Aviso**
 >
 > Esto limita lo que un PDF malicioso podría hacer mientras la aplicación trabaja con él. No garantiza que un PDF sospechoso, ni su editable, sea inofensivo al abrirlo con otro programa.
+>
+> **Límite conocido:** desde el proceso aislado se puede copiar lo que hay en la pantalla, porque [PDFium](https://pdfium.googlesource.com/pdfium/) necesita las funciones gráficas de Windows. Solo lo aprovecharía un PDF hecho a propósito para explotar un fallo de [PDFium](https://pdfium.googlesource.com/pdfium/). Lo copiado no podría salir por internet ni llegar a tus archivos: solo a la carpeta reservada a ese proceso o al propio PDF editable. Por eso, no envíes a nadie el editable de un PDF sospechoso.
 
 ### ✅ Comprobar la descarga
 
@@ -142,7 +147,7 @@ python -I herramientas/licencias.py                # reúne las licencias de ter
 powershell -ExecutionPolicy Bypass -File packaging/windows/empaquetar.ps1
 ```
 
-- **Instalador:** para tu usuario, sin permisos de administrador. El icono en el escritorio y la orden `pdf-editable` en cualquier terminal son opcionales.
+- **Instalador:** siempre en la carpeta de tu usuario, sin permisos de administrador. El icono en el escritorio y la orden `pdf-editable` en cualquier terminal son opcionales.
 - **Portable:** se descomprime y se abre. Avisa de las versiones nuevas, pero no se actualiza sola.
 
 ## 🪟 Abrir la ventana
@@ -183,7 +188,7 @@ nomina-protegida-es.pdf: el PDF está protegido con contraseña
 | Opción | Para qué |
 |---|---|
 | `--si-existe <qué>` | Si el editable ya existe: `dejar` (por defecto), `sustituir` o `numerar` |
-| `--clave` | Pide la contraseña de los PDF protegidos |
+| `--clave` | Pide una contraseña y la prueba en todos los PDF de esa orden que estén protegidos |
 | `--quitar-clave` | El editable de esos PDF sale sin contraseña |
 | `--max-paginas <n>` | Páginas como mucho: 30 por defecto; 0 = sin límite |
 | `--conservar-enlaces` | Los enlaces siguen abriéndose, pero su texto no se edita |

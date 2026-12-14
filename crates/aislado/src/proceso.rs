@@ -14,6 +14,7 @@ const MARGEN: Duration = Duration::from_secs(30);
 
 /// Un proceso aislado. Se usa uno nuevo con cada PDF: así uno malicioso no llega a los demás. Al soltarlo, se cierra.
 pub struct Proceso {
+    taller: Taller,
     canal: Canal,
     vigia: Arc<Vigia>,
     con_fuentes: bool,
@@ -25,8 +26,15 @@ pub struct Freno(Arc<Vigia>);
 impl Freno {
     /// Lo que esté haciendo se corta en el momento y da [`Error::Cancelado`].
     pub fn parar(&self) {
-        self.0.estado().cancelado = true;
+        let ayudante = {
+            let mut p = self.0.estado();
+            p.cancelado = true;
+            p.ayudante.clone()
+        };
         self.0.hijo.matar();
+        if let Some(a) = ayudante {
+            Freno(a).parar();
+        }
     }
 }
 
@@ -43,6 +51,8 @@ struct Plazo {
     vencido: bool,
     cancelado: bool,
     terminar: bool,
+    /// El otro proceso que repasa lo que ha hecho este: se para con él.
+    ayudante: Option<Arc<Vigia>>,
 }
 
 impl Vigia {
@@ -91,7 +101,7 @@ impl Proceso {
         let vigia = Arc::new(Vigia { hijo, estado: Mutex::default(), aviso: Condvar::new() });
         let suyo = vigia.clone();
         std::thread::spawn(move || suyo.vigilar());
-        let mut p = Proceso { canal, vigia, con_fuentes: false };
+        let mut p = Proceso { taller: t.clone(), canal, vigia, con_fuentes: false };
         match p.pedir(&Orden::Empezar { pdfium }, &[], None, Some(plazo)) {
             Ok(_) => Ok(p),
             Err(Error::Detenido | Error::Limite(_)) => Err(Error::SinAislar),
@@ -113,9 +123,32 @@ impl Proceso {
     pub fn convertir(&mut self, catalogo: &Catalogo, datos: &[u8], op: &Opciones) -> Result<Convertido, Error> {
         let &Opciones { clave, mantener_clave, limites, enlaces_editables } = op;
         limites.comprobar(datos.len() as u64, 0)?;
+        let empezado = Instant::now();
         let orden = Orden::Convertir { clave: clave.map(str::to_string), mantener_clave, limites, enlaces_editables };
         match self.pedir(&orden, datos, Some(catalogo), limites.tiempo.map(|t| t + MARGEN))? {
-            (Respuesta::Convertido(c), pdf) if nucleo::es_pdf(&pdf) => Ok(Convertido { pdf, ..c }),
+            (Respuesta::Convertido(c), pdf) if nucleo::es_pdf(&pdf) => {
+                let queda = limites.tiempo.map(|t| t.saturating_sub(empezado.elapsed()) + MARGEN);
+                Ok(Convertido { pdf: self.repasar(&pdf, clave.filter(|_| mantener_clave), queda)?, ..c })
+            }
+            _ => Err(Error::Detenido),
+        }
+    }
+
+    /// Vuelve a quitar lo peligroso del resultado, en otro proceso. El que lo ha hecho ha leído antes el PDF original: si
+    /// era malicioso y ha tomado el control, puede devolver cualquier cosa. El otro solo ve el resultado, y no usa PDFium.
+    #[doc(hidden)]
+    pub fn repasar(&self, pdf: &[u8], clave: Option<&str>, plazo: Option<Duration>) -> Result<Vec<u8>, Error> {
+        let mut otro = Proceso::nuevo(&self.taller)?;
+        {
+            let mut p = self.vigia.estado();
+            if p.cancelado {
+                return Err(Error::Cancelado);
+            }
+            p.ayudante = Some(otro.vigia.clone());
+        }
+        otro.pedir(&Orden::Abrir { clave: clave.map(str::to_string) }, pdf, None, plazo)?;
+        match otro.pedir(&Orden::Guardar { cambios: Default::default(), limpio: true }, &[], None, plazo)? {
+            (Respuesta::Guardado, limpio) if nucleo::es_pdf(&limpio) => Ok(limpio),
             _ => Err(Error::Detenido),
         }
     }

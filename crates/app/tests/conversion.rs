@@ -201,13 +201,30 @@ fn de_soltarlos_al_resumen() {
     p.tecla(Key::Escape);
     p.revisada(11);
     assert_eq!((p.v.get_clave_de().as_str(), p.fila("nomina-protegida-es.pdf").1, p.fila("protegida-2-es.pdf").1), ("", Estado::Protegido, Estado::Protegido));
+    // Sin marcar la casilla, solo se usa en el suyo
     p.v.invoke_pedir_clave(protegida);
-    p.v.invoke_dar_clave("inventada".into());
+    p.v.invoke_dar_clave("inventada".into(), false);
     p.esperar("contraseña buena", |v| v.get_clave_de().is_empty());
-    assert_eq!(p.fila("nomina-protegida-es.pdf").1, Estado::Listo);
-    // Vale para todos los que la comparten, también los que lleguen después
     p.revisada(11);
-    assert_eq!(p.fila("protegida-2-es.pdf").1, Estado::Listo);
+    assert_eq!((p.fila("nomina-protegida-es.pdf").1, p.fila("protegida-2-es.pdf").1), (Estado::Listo, Estado::Protegido));
+    // Marcada, vale para todos los que la comparten, también los que lleguen después
+    let cuarta = sub.join("protegida-4-es.pdf");
+    std::fs::copy(&tarde, &cuarta).unwrap();
+    control.anadir(vec![cuarta.clone()]);
+    p.revisada(12);
+    p.v.invoke_pedir_clave(p.fila("protegida-4-es.pdf").0);
+    "inventada".chars().for_each(|c| p.tecla(c));
+    // Con el teclado: de la contraseña a la casilla, y de vuelta
+    p.tecla(Key::Tab);
+    p.tecla(' ');
+    p.captura(0, "c5b-clave-para-todos");
+    p.tecla(Key::Backtab);
+    p.tecla(Key::Return);
+    p.esperar("contraseña buena", |v| v.get_clave_de().is_empty());
+    p.revisada(12);
+    assert_eq!((p.fila("protegida-4-es.pdf").1, p.fila("protegida-2-es.pdf").1), (Estado::Listo, Estado::Listo));
+    p.v.invoke_quitar(p.fila("protegida-4-es.pdf").0);
+    std::fs::remove_file(cuarta).unwrap();
     control.anadir(vec![tarde.clone()]);
     p.revisada(12);
     assert_eq!(p.fila("protegida-3-es.pdf").1, Estado::Listo);

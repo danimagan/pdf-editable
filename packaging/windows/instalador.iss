@@ -35,7 +35,8 @@ VersionInfoDescription=Instalador de {#Nombre}
 VersionInfoCopyright=© 2026 dmgtools. Licencia MIT
 DefaultDirName={autopf}\{#Nombre}
 DisableProgramGroupPage=yes
-DisableDirPage=auto
+; Siempre en la carpeta del usuario: en otra podría escribir cualquiera que use el equipo
+DisableDirPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible

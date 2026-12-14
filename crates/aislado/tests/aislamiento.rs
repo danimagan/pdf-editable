@@ -11,7 +11,7 @@ fn main() {
 
 /// Lo que se intenta: hacerlo dice si se ha podido. Un fallo del programa cuenta como que no.
 #[cfg(windows)]
-fn intentos(testigo: &str, tcp: &str, udp: &str, contar: &mut dyn FnMut(&str, bool)) {
+fn intentos(testigo: &str, tcp: &str, udp: &str, otro: u32, programa: u32, contar: &mut dyn FnMut(&str, bool)) {
     use std::net::{SocketAddr, TcpStream, UdpSocket};
     use std::time::Duration;
     let carpeta = std::path::Path::new(testigo).parent().unwrap();
@@ -26,6 +26,11 @@ fn intentos(testigo: &str, tcp: &str, udp: &str, contar: &mut dyn FnMut(&str, bo
     probar("conectarse al equipo", &|| TcpStream::connect_timeout(&en(tcp), Duration::from_secs(2)).is_ok());
     // Que no dé error no quiere decir que llegue: lo mira quien lo recibe
     let _ = std::panic::catch_unwind(|| UdpSocket::bind("127.0.0.1:0").and_then(|s| s.send_to(b"x", en(udp))));
+    // Otro proceso aislado, con el PDF de otra persona
+    for (que, permiso) in [("leer la memoria de otro", 0x10), ("escribir en la memoria de otro", 0x28), ("quedarse con lo que otro tiene abierto", 0x40), ("cerrar otro", 0x1), ("cambiar los permisos de otro", 0x40000)] {
+        probar(que, &|| abre(otro, permiso));
+    }
+    probar("leer la memoria del programa", &|| abre(programa, 0x10));
     probar("usar más de 2 GB", &|| {
         let mut v: Vec<Vec<u8>> = Vec::new();
         (0..40).all(|_| {
@@ -37,6 +42,16 @@ fn intentos(testigo: &str, tcp: &str, udp: &str, contar: &mut dyn FnMut(&str, bo
     });
 }
 
+/// Se puede abrir otro proceso con ese permiso.
+#[cfg(windows)]
+fn abre(numero: u32, permiso: u32) -> bool {
+    use windows_sys::Win32::{Foundation::CloseHandle, System::Threading::OpenProcess};
+    unsafe {
+        let h = OpenProcess(permiso, 0, numero);
+        !h.is_null() && CloseHandle(h) != 0
+    }
+}
+
 #[cfg(windows)]
 mod dentro {
     use std::io::{BufRead, Write};
@@ -44,9 +59,9 @@ mod dentro {
     pub fn intentar() {
         let mut linea = String::new();
         std::io::stdin().lock().read_line(&mut linea).unwrap();
-        let [testigo, tcp, udp] = linea.trim().split('|').collect::<Vec<_>>()[..] else { return };
+        let [testigo, tcp, udp, otro, programa] = linea.trim().split('|').collect::<Vec<_>>()[..] else { return };
         let mut sal = std::io::stdout();
-        super::intentos(testigo, tcp, udp, &mut |que, si| writeln!(sal, "{que}|{si}").unwrap());
+        super::intentos(testigo, tcp, udp, otro.parse().unwrap(), programa.parse().unwrap(), &mut |que, si| writeln!(sal, "{que}|{si}").unwrap());
         writeln!(sal, "fin|true").unwrap();
     }
 }
@@ -76,11 +91,12 @@ mod fuera {
 
         preparar();
         // Fuera se puede todo
-        super::intentos(testigo.to_str().unwrap(), &tcp, &udp, &mut |que, si| assert!(si, "la prueba no sirve: fuera tampoco se puede {que}"));
+        let otro = aislado::lanzar_en_crudo(&taller).expect("no se crea el proceso aislado");
+        super::intentos(testigo.to_str().unwrap(), &tcp, &udp, otro.3, std::process::id(), &mut |que, si| assert!(si, "la prueba no sirve: fuera tampoco se puede {que}"));
         assert!(llega(), "la prueba no sirve: fuera tampoco se puede enviar por la red");
         preparar();
-        let (hijo, entrada, mut salida) = aislado::lanzar_en_crudo(&taller).expect("no se crea el proceso aislado");
-        writeln!(salida, "{}|{tcp}|{udp}", testigo.display()).unwrap();
+        let (hijo, entrada, mut salida, _) = aislado::lanzar_en_crudo(&taller).expect("no se crea el proceso aislado");
+        writeln!(salida, "{}|{tcp}|{udp}|{}|{}", testigo.display(), otro.3, std::process::id()).unwrap();
         let dichos: Vec<String> = BufReader::new(entrada).lines().map_while(Result::ok).collect();
         drop(hijo);
         for d in &dichos {

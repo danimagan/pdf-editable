@@ -387,7 +387,7 @@ pub fn campos(
         let dibujo = doc.add_object(dibujo);
         let mut campo = dictionary! {
             "Type" => "Annot", "Subtype" => "Widget", "FT" => "Tx", "T" => Object::string_literal(format!("pe_{numero_pagina}_{}", i + 1)),
-            "V" => utf16(&l.texto), "DV" => utf16(&l.texto), "Rect" => rect.map(real).to_vec(), "F" => 4, "P" => pagina,
+            "V" => utf16(&l.texto), "Rect" => rect.map(real).to_vec(), "F" => 4, "P" => pagina,
             // No desplazar el texto dentro del campo: lo que no cabe, no se puede escribir
             "Ff" => 1 << 23, "DA" => Object::string_literal(format!("/{} {} Tf {color}", recurso, n((cuerpo * 100.0).round() / 100.0))),
             "AP" => dictionary! { "N" => dibujo },

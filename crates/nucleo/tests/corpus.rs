@@ -141,6 +141,7 @@ fn documentos_inventados() {
     editor(&pdfium, &nomina);
     copiar(&pdfium, &nomina.pdf);
     letras_sueltas(&pdfium, &catalogo, &op);
+    sin_rastro(&pdfium, &catalogo, &op);
     aspectos(&pdfium, &catalogo, &pasar("contrato-es.pdf", &op).unwrap().pdf);
 
     // Con contraseña, el editor la pide, la comprueba y la mantiene
@@ -206,6 +207,103 @@ fn letras_sueltas(pdfium: &nucleo::Pdfium, catalogo: &Catalogo, op: &Opciones) {
     let c = hecho("BT /F1 12 Tf 60 700 Td (Primera) Tj ET\n/Span <</ActualText (Otra cosa)>> BDC BT /F1 12 Tf 60 650 Td (Texto inventado) Tj ET EMC\n".into(), vec![]);
     let d = Document::load_mem(&c.pdf).unwrap();
     assert_eq!((c.letras_fijas, textos_de_los_campos(&d)), (0, vec!["Primera".to_string(), "Texto inventado".into()]), "{:?}", c.motivos);
+}
+
+/// Ni contenido activo escrito de forma rara, ni adjuntos, ni copias ocultas del texto que se edita.
+fn sin_rastro(pdfium: &nucleo::Pdfium, catalogo: &Catalogo, op: &Opciones) {
+    use lopdf::{Stream, decode_text_string, dictionary};
+    let cadena = Object::string_literal;
+    let mut d = Document::with_version("1.7");
+    let paginas = d.new_object_id();
+    let fuente = d.add_object(dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica", "Encoding" => "WinAnsiEncoding" });
+    let caja = || vec![0.into(), 0.into(), 400.into(), 40.into()];
+    let forma = |d: &mut Document, t: &str| d.add_object(Stream::new(dictionary! { "Type" => "XObject", "Subtype" => "Form", "BBox" => caja(), "PieceInfo" => cadena("secreto del programa"), "Resources" => dictionary! { "Font" => dictionary! { "F1" => fuente } } }, t.as_bytes().to_vec()));
+    let editada = forma(&mut d, "BT /F1 12 Tf 5 5 Td (Secreto en un dibujo) Tj ET");
+    let intacta = forma(&mut d, "0 0 1 rg 0 0 50 10 re f");
+    let aparte = d.add_object(dictionary! { "ActualText" => cadena("secreto en las propiedades") });
+    // Los recursos se heredan y la segunda página, que no usa el dibujo, también lo nombra
+    let recursos = d.add_object(dictionary! { "Font" => dictionary! { "F1" => fuente, "EF" => fuente }, "XObject" => dictionary! { "X1" => editada, "X2" => intacta }, "Properties" => dictionary! { "P1" => aparte } });
+    let uno = d.add_object(Stream::new(dictionary! {}, b"q 1 0 0 1 50 700 cm /X1 Do Q q 1 0 0 1 50 600 cm /X2 Do Q\n\
+        /Span <</ActualText (secreto en la orden) /MCID 0>> BDC BT /F1 12 Tf 50 650 Td (Primera linea) Tj ET EMC\n\
+        /Span /P1 BDC BT /EF 12 Tf 50 620 Td (Segunda linea) Tj ET EMC\n".to_vec()));
+    let dos = d.add_object(Stream::new(dictionary! {}, b"BT /F1 12 Tf 50 700 Td (Otra hoja) Tj ET".to_vec()));
+
+    let secreto = |d: &mut Document, t: &str| d.add_object(Stream::new(dictionary! { "Type" => "EmbeddedFile" }, t.as_bytes().to_vec()));
+    let (a, b) = (secreto(&mut d, "secreto adjunto en una nota"), secreto(&mut d, "secreto adjunto en la hoja"));
+    let ficha = |a: lopdf::ObjectId| dictionary! { "Type" => "Filespec", "F" => Object::string_literal("a.txt"), "EF" => dictionary! { "F" => a } };
+    let nota = d.add_object(dictionary! { "Type" => "Annot", "Subtype" => "FileAttachment", "Rect" => caja(), "FS" => ficha(a) });
+    let globo = d.add_object(dictionary! { "Type" => "Annot", "Subtype" => "Popup", "Rect" => caja(), "Parent" => nota });
+    // El nombre de la acción, en otro objeto; y una que se hace pasar por parte de la estructura
+    let (js, lanzar) = (d.add_object(Object::Name(b"JavaScript".to_vec())), d.add_object(Object::Name(b"Launch".to_vec())));
+    let boton = d.add_object(dictionary! { "Type" => "Annot", "Subtype" => "Link", "Rect" => caja(), "A" => dictionary! { "S" => lanzar, "F" => cadena("programa-secreto.exe") } });
+    let falsa = dictionary! { "Type" => "StructElem", "S" => "JavaScript", "JS" => cadena("secreto(1)") };
+    let disfrazada = d.add_object(dictionary! { "Type" => "Annot", "Subtype" => "Link", "Rect" => caja(), "A" => falsa });
+    let hojas: Vec<Object> = [uno, dos].into_iter().map(|c| {
+        let notas: Vec<Object> = if c == uno { vec![nota.into(), globo.into(), boton.into(), disfrazada.into()] } else { vec![] };
+        d.add_object(dictionary! { "Type" => "Page", "Parent" => paginas, "Contents" => c, "Annots" => notas, "AF" => vec![ficha(b).into()], "Thumb" => cadena("miniatura secreta") }).into()
+    }).collect();
+    let pagina = hojas[0].clone();
+    d.objects.insert(paginas, dictionary! { "Type" => "Pages", "Kids" => hojas, "Count" => 2, "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()], "Resources" => recursos }.into());
+    let figura = d.add_object(dictionary! { "Type" => "StructElem", "S" => "Figure", "Alt" => cadena("Un dibujo azul") });
+    let estructura = d.add_object(dictionary! { "Type" => "StructTreeRoot", "K" => vec![dictionary! { "Type" => "StructElem", "S" => "P", "Pg" => pagina.clone(), "ActualText" => cadena("secreto en la estructura"), "K" => 0 }.into(), figura.into()] });
+    let apertura = dictionary! { "S" => "GoTo", "D" => vec![pagina, "Fit".into()], "Next" => vec![dictionary! { "S" => js, "JS" => cadena("secreto(2)") }.into(), dictionary! { "S" => "URI", "URI" => cadena("https://secreto.example.com") }.into()] };
+    let raiz = d.add_object(dictionary! { "Type" => "Catalog", "Pages" => paginas, "StructTreeRoot" => estructura, "OpenAction" => apertura });
+    d.trailer.set("Root", raiz);
+    let mut pdf = Vec::new();
+    d.save_to(&mut pdf).unwrap();
+
+    // Todo lo que hay en un PDF, descomprimido
+    let rastros = |pdf: &[u8], que: &str| -> Vec<String> {
+        let d = Document::load_mem(pdf).unwrap();
+        fn mirar(o: &Object, que: &str, v: &mut Vec<String>) {
+            let mut texto = |t: String| if t.to_lowercase().contains(que) { v.push(t) };
+            match o {
+                Object::String(s, _) => {
+                    texto(String::from_utf8_lossy(s).into_owned());
+                    texto(decode_text_string(o).unwrap_or_default());
+                }
+                Object::Name(n) => texto(String::from_utf8_lossy(n).into_owned()),
+                Object::Array(a) => a.iter().for_each(|o| mirar(o, que, v)),
+                Object::Dictionary(d) => d.iter().for_each(|(_, o)| mirar(o, que, v)),
+                Object::Stream(s) => {
+                    texto(String::from_utf8_lossy(&s.decompressed_content().unwrap_or_else(|_| s.content.clone())).into_owned());
+                    s.dict.iter().for_each(|(_, o)| mirar(o, que, v));
+                }
+                _ => {}
+            }
+        }
+        let mut v = Vec::new();
+        d.objects.values().for_each(|o| mirar(o, que, &mut v));
+        v
+    };
+    assert!(rastros(&pdf, "secret").len() > 12);
+    let c = convertir(pdfium, catalogo, &pdf, op).unwrap();
+    assert!(c.quitado.activo && c.quitado.adjuntos && c.letras_fijas == 0 && c.fidelidad > 0.98, "{:?} {}", c.quitado, c.fidelidad);
+    let textos = textos_de_los_campos(&Document::load_mem(&c.pdf).unwrap());
+    assert_eq!(textos.len(), 4, "{textos:?}");
+    // Solo queda el texto del propio campo
+    let quedan: Vec<String> = rastros(&c.pdf, "secret").into_iter().filter(|t| t != "Secreto en un dibujo").collect();
+    assert!(quedan.is_empty(), "{quedan:#?}");
+    assert!(rastros(&c.pdf, "javascript").is_empty() && rastros(&c.pdf, "launch").is_empty());
+    assert_eq!(rastros(&c.pdf, "un dibujo azul").len(), 2, "la descripción de una imagen se conserva");
+
+    // Al cambiar un campo en el editor, lo de antes desaparece, también de los convertidos por una versión anterior
+    let mut d = Document::load_mem(&c.pdf).unwrap();
+    for o in d.objects.values_mut() {
+        if let Ok(o) = o.as_dict_mut() && o.has(b"FT") {
+            o.set("DV", o.get(b"V").unwrap().clone());
+        }
+    }
+    let mut viejo = Vec::new();
+    d.save_to(&mut viejo).unwrap();
+    let e = Editor::abrir(&viejo, None).unwrap();
+    let p = e.campos.iter().find(|p| p.aspecto.texto == "Secreto en un dibujo").unwrap();
+    let cambio = e.a_aspecto(p.id, None, Aspecto { texto: "Otro".into(), ..p.aspecto.clone() }).unwrap();
+    for limpio in [false, true] {
+        let pdf = e.guardar(&BTreeMap::from([(p.id, cambio.clone())]), limpio).unwrap();
+        assert!(rastros(&pdf, "secret").is_empty(), "{:?}", rastros(&pdf, "secret"));
+        assert!(textos_de_los_campos(&Document::load_mem(&pdf).unwrap()).contains(&"Otro".to_string()));
+    }
 }
 
 /// Mover, cambiar de tamaño y borrar campos: se comprueba en el dibujo de la página.

@@ -129,7 +129,7 @@ fn leer_publicacion(json: &str, origen: &Origen) -> Option<Publicacion> {
     let v: serde_json::Value = serde_json::from_str(json).ok()?;
     let etiqueta = v["tag_name"].as_str()?;
     let version = Version::leer(etiqueta)?;
-    let pagina = v["html_url"].as_str().filter(|p| origen.paginas.iter().any(|o| p.starts_with(o))).map_or_else(|| origen.versiones(), String::from);
+    let pagina = v["html_url"].as_str().filter(|p| origen.paginas.iter().any(|o| *p == format!("{o}releases/tag/v{version}"))).map_or_else(|| origen.versiones(), String::from);
     // Cada archivo tiene que estar justo en su sitio: este repositorio, esta versión y este nombre
     let buscar = |nombre: String| {
         let r = v["assets"].as_array()?.iter().find(|r| r["name"] == nombre.as_str())?;
@@ -326,6 +326,12 @@ mod tests {
         for d in ["https://example.com/releases/download/v1.2.0", "https://github.com/danimagan/pdf-editable/releases/download/v1.1.0", "https://github.com/danimagan/pdf-editable/releases/download/v1.2.0/..", "http://github.com/danimagan/pdf-editable/releases/download/v1.2.0"] {
             let p = leer_publicacion(&json("otro/pdf-editable", d), &o).unwrap();
             assert!(!p.completa() && p.pagina == o.versiones(), "{d}");
+        }
+        // La página se abre en el navegador: tampoco vale con rodeos
+        let bueno = json(REPOSITORIOS[0], "");
+        for r in ["v1.2.0/../../../../../otro/malo", "v1.2.0%2e%2e", "v1.1.0", "v1.2.0\\\" --otra", "v1.2.0?a"] {
+            let p = leer_publicacion(&bueno.replace("tag/v1.2.0", &format!("tag/{r}")), &o).unwrap();
+            assert_eq!(p.pagina, o.versiones(), "{r}");
         }
         for malo in ["no es json", "{}", r#"{"tag_name": "nightly"}"#] {
             assert_eq!(leer_publicacion(malo, &o), None);

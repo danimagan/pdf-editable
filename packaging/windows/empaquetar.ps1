@@ -1,11 +1,11 @@
 ﻿# Empaqueta la app ya compilada para Windows: el instalador (Inno Setup) y el .zip portable, en dist\.
 #
-#   powershell -ExecutionPolicy Bypass -File packaging\windows\empaquetar.ps1 [-Bin target\release]
+#   powershell -ExecutionPolicy Bypass -File packaging\windows\empaquetar.ps1 [-Bin target\release] [-Inno ISCC.exe]
 #
 # Necesita los dos ejecutables (cargo build --release), los recursos de win-x64 (herramientas/recursos.sh win-x64), las
 # licencias (herramientas/licencias.py) e Inno Setup 6. Junto al ejecutable va el archivo «instalacion», que dice de qué
 # paquete es: solo la del instalador se actualiza sola.
-param([string]$Bin = 'target\release')
+param([string]$Bin = 'target\release', [string]$Inno = '')
 $ErrorActionPreference = 'Stop'
 
 # ProviderPath: la ruta sin el prefijo de PowerShell, también desde \\wsl.localhost\…
@@ -22,9 +22,10 @@ foreach ($f in $Archivos) { if (-not (Test-Path $f)) { throw "Falta $f" } }
 # Lo dibuja crates\app\build.rs al compilar
 $Icono = Get-ChildItem "$Bin\build" -Recurse -Filter 'pdf-editable.ico' | Sort-Object LastWriteTime | Select-Object -Last 1
 if (-not $Icono) { throw 'Falta pdf-editable.ico: compila antes la app para Windows' }
-$Iscc = "${env:ProgramFiles(x86)}", $env:ProgramFiles, "$env:LOCALAPPDATA\Programs" |
-        ForEach-Object { "$_\Inno Setup 6\ISCC.exe" } | Where-Object { Test-Path $_ } | Select-Object -First 1
-if (-not $Iscc) { throw 'Falta Inno Setup 6 (ISCC.exe)' }
+$Iscc = if ($Inno) { $Inno } else {
+        "${env:ProgramFiles(x86)}", $env:ProgramFiles, "$env:LOCALAPPDATA\Programs" |
+        ForEach-Object { "$_\Inno Setup 6\ISCC.exe" } | Where-Object { Test-Path $_ } | Select-Object -First 1 }
+if (-not $Iscc -or -not (Test-Path $Iscc)) { throw 'Falta Inno Setup 6 (ISCC.exe)' }
 
 if (Test-Path $Obra) { Remove-Item -Recurse -Force $Obra }
 New-Item -ItemType Directory -Force $App | Out-Null

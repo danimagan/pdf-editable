@@ -58,7 +58,7 @@ pub fn preparar(v: &Ventana, taller: Result<Taller, Error>) -> Principal {
     conectar!(on_vaciar, |c| c.trabajo.vaciar());
     conectar!(on_quitar, |c, i| c.trabajo.quitar(i));
     conectar!(on_pedir_clave, |c, i| c.trabajo.pedir_clave(i));
-    conectar!(on_dar_clave, |c, t| c.trabajo.dar_clave(&t));
+    conectar!(on_dar_clave, |c, t, todos| c.trabajo.dar_clave(&t, todos));
     conectar!(on_dejar_clave, |c| c.trabajo.dejar_clave());
     conectar!(on_forzar, |c, i| c.trabajo.forzar(i));
     conectar!(on_convertir, |c| c.trabajo.convertir());

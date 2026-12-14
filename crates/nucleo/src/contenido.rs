@@ -1,6 +1,7 @@
 //! Las órdenes de dibujo de una página: dónde cae cada letra, con qué aspecto, y cómo quitar unas cuantas sin mover
 //! nada de lo demás.
 
+use crate::limpiar::{Copiados, marca_sin_texto};
 use crate::codigos::{Codigo, Fuente, descomprimir, diccionario, numero, numeros};
 use lopdf::content::{Content, Operation};
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream, StringFormat};
@@ -157,6 +158,7 @@ struct Uso {
     orden: usize,
     /// El flujo del dibujo que se repite aquí.
     flujo: usize,
+    id: ObjectId,
     nombre: Vec<u8>,
 }
 
@@ -535,7 +537,7 @@ impl Lector<'_> {
                     camino.pop();
                     // Si un dibujo no se entiende se deja como está, salvo que se haya llegado al límite
                     match hecho {
-                        Some(flujo) => usos.push(Uso { orden: i, flujo, nombre: nombre.to_vec() }),
+                        Some(flujo) => usos.push(Uso { orden: i, flujo, id, nombre: nombre.to_vec() }),
                         None if self.ordenes > MAX_ORDENES => return None,
                         None => {}
                     }
@@ -610,11 +612,34 @@ impl Lector<'_> {
     }
 }
 
+/// La orden que abre un trozo marcado, sin el texto que repita. Puede estar en ella o en los recursos.
+fn sin_marca(doc: &Document, o: &Operation, recursos: &mut Dictionary, copiados: &mut Copiados) -> Operation {
+    let mut o = o.clone();
+    match o.operands.get_mut(1) {
+        Some(Object::Dictionary(d)) => {
+            if let Some(limpio) = marca_sin_texto(d) {
+                *d = limpio;
+            }
+        }
+        Some(Object::Name(n)) => {
+            let marcas = recursos.get(b"Properties").ok().and_then(|o| diccionario(doc, o));
+            copiados.marcas.extend(marcas.and_then(|m| m.get(n).ok()?.as_reference().ok()));
+            if let Some(limpio) = marcas.and_then(|m| marca_sin_texto(diccionario(doc, m.get(n).ok()?)?)) {
+                let mut marcas = marcas.cloned().unwrap_or_default();
+                marcas.set(n.clone(), limpio);
+                recursos.set("Properties", marcas);
+            }
+        }
+        _ => {}
+    }
+    o
+}
+
 impl Interpretado {
     /// Escribe la página sin las letras `quitar` ni los trazos `sin_trazos`. Los dibujos reutilizables que las contienen se copian, para no
     /// cambiar los demás sitios donde se usan.
-    pub fn reescribir(&self, doc: &mut Document, pagina: ObjectId, quitar: &HashSet<usize>, sin_trazos: &HashSet<usize>) -> lopdf::Result<()> {
-        let Some((contenido, recursos)) = self.flujo_sin(doc, 0, quitar, sin_trazos)? else { return Ok(()) };
+    pub fn reescribir(&self, doc: &mut Document, pagina: ObjectId, quitar: &HashSet<usize>, sin_trazos: &HashSet<usize>, copiados: &mut Copiados) -> lopdf::Result<()> {
+        let Some((contenido, recursos)) = self.flujo_sin(doc, 0, quitar, sin_trazos, copiados)? else { return Ok(()) };
         let mut s = Stream::new(Dictionary::new(), contenido);
         let _ = s.compress();
         let s = doc.add_object(s);
@@ -625,12 +650,12 @@ impl Interpretado {
     }
 
     /// El flujo sin esas letras y sus recursos, o `None` si no contiene ninguna.
-    fn flujo_sin(&self, doc: &mut Document, i: usize, quitar: &HashSet<usize>, sin_trazos: &HashSet<usize>) -> lopdf::Result<Option<(Vec<u8>, Dictionary)>> {
+    fn flujo_sin(&self, doc: &mut Document, i: usize, quitar: &HashSet<usize>, sin_trazos: &HashSet<usize>, copiados: &mut Copiados) -> lopdf::Result<Option<(Vec<u8>, Dictionary)>> {
         let f = &self.flujos[i];
         let mut recursos = f.recursos.clone();
         let mut nuevos: HashMap<usize, Vec<u8>> = HashMap::new();
         for u in &f.usos {
-            let Some((contenido, propios)) = self.flujo_sin(doc, u.flujo, quitar, sin_trazos)? else { continue };
+            let Some((contenido, propios)) = self.flujo_sin(doc, u.flujo, quitar, sin_trazos, copiados)? else { continue };
             let mut dict = self.flujos[u.flujo].dict.clone().unwrap_or_default();
             for k in [&b"Filter"[..], b"DecodeParms", b"Length"] {
                 dict.remove(k);
@@ -639,6 +664,8 @@ impl Interpretado {
             let mut s = Stream::new(dict, contenido);
             let _ = s.compress();
             let id = doc.add_object(s);
+            copiados.originales.insert(u.id);
+            copiados.copias.push(id);
             let mut dibujos = recursos.get(b"XObject").ok().and_then(|o| diccionario(doc, o)).cloned().unwrap_or_default();
             let nombre = (0..).map(|n| format!("{}_{n}", String::from_utf8_lossy(&u.nombre)).into_bytes()).find(|n| !dibujos.has(n)).unwrap_or_default();
             dibujos.set(nombre.clone(), id);
@@ -647,8 +674,22 @@ impl Interpretado {
         }
         let cambia = |t: &Trozo| matches!(t, Trozo::Letra(g) if quitar.contains(g));
         let fuera: Vec<(usize, usize)> = sin_trazos.iter().map(|&t| &self.trazos[t]).filter(|t| t.flujo == i).map(|t| t.ordenes).collect();
+        for (_, o) in f.ordenes.iter().enumerate().filter(|(k, o)| o.operator == "Do" && !nuevos.contains_key(k)) {
+            let dibujos = f.recursos.get(b"XObject").ok().and_then(|o| diccionario(doc, o));
+            copiados.en_uso.extend(o.operands.first().and_then(|n| dibujos?.get(n.as_name().ok()?).ok()?.as_reference().ok()));
+        }
         if nuevos.is_empty() && fuera.is_empty() && !f.textos.values().flatten().any(cambia) {
             return Ok(None);
+        }
+        // Los trozos marcados de los que se quita texto: la marca puede repetirlo
+        let (mut abiertos, mut marcas) = (Vec::new(), HashSet::new());
+        for (k, o) in f.ordenes.iter().enumerate() {
+            match o.operator.as_str() {
+                "BMC" | "BDC" => abiertos.push(k),
+                "EMC" => drop(abiertos.pop()),
+                _ if nuevos.contains_key(&k) || f.textos.get(&k).is_some_and(|t| t.iter().any(cambia)) => marcas.extend(abiertos.iter().copied()),
+                _ => {}
+            }
         }
         let mut sal = Vec::with_capacity(f.ordenes.len());
         for (k, o) in f.ordenes.iter().enumerate() {
@@ -661,7 +702,7 @@ impl Interpretado {
             }
             match f.textos.get(&k) {
                 Some(t) if t.iter().any(cambia) => self.texto_sin(o, t, quitar, &mut sal),
-                _ => sal.push(o.clone()),
+                _ => sal.push(if marcas.contains(&k) { sin_marca(doc, o, &mut recursos, copiados) } else { o.clone() }),
             }
         }
         Ok(Some((Content { operations: sal }.encode()?, recursos)))
