@@ -130,6 +130,7 @@ fn documentos_inventados() {
     let nomina = pasar("nomina-es.pdf", &op).unwrap();
     editor(&pdfium, &nomina);
     copiar(&pdfium, &nomina.pdf);
+    letras_sueltas(&pdfium, &catalogo, &op);
     aspectos(&pdfium, &catalogo, &pasar("contrato-es.pdf", &op).unwrap().pdf);
 
     // Con contraseña, el editor la pide, la comprueba y la mantiene
@@ -165,6 +166,36 @@ fn con_otra_detras(pdfium: &nucleo::Pdfium, uno: &[u8], otro: &[u8]) -> Vec<u8> 
     let o = pdfium.load_pdf_from_byte_slice(otro, None).unwrap();
     d.pages_mut().append(&o).unwrap();
     d.save_to_bytes().unwrap()
+}
+
+/// Letras que antes se quedaban fijas.
+fn letras_sueltas(pdfium: &nucleo::Pdfium, catalogo: &Catalogo, op: &Opciones) {
+    let hecho = |ordenes: String, enlaces: Vec<Object>| {
+        let mut d = Document::with_version("1.5");
+        let paginas = d.new_object_id();
+        let fuente = d.add_object(lopdf::dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica", "Encoding" => "WinAnsiEncoding" });
+        let contenido = d.add_object(lopdf::Stream::new(lopdf::dictionary! {}, ordenes.into_bytes()));
+        let fuentes = lopdf::dictionary! { "F1" => fuente };
+        let recursos = lopdf::dictionary! { "Font" => fuentes };
+        let hoja = d.add_object(lopdf::dictionary! { "Type" => "Page", "Parent" => paginas, "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()], "Contents" => contenido, "Annots" => enlaces, "Resources" => recursos });
+        d.objects.insert(paginas, lopdf::dictionary! { "Type" => "Pages", "Kids" => vec![hoja.into()], "Count" => 1 }.into());
+        let raiz = d.add_object(lopdf::dictionary! { "Type" => "Catalog", "Pages" => paginas });
+        d.trailer.set("Root", raiz);
+        let mut pdf = Vec::new();
+        d.save_to(&mut pdf).unwrap();
+        convertir(pdfium, catalogo, &pdf, op).unwrap()
+    };
+    // Enlaces con el subrayado dibujado como una línea muy fina, a distintas alturas del píxel
+    let alturas: Vec<f64> = (0..20).map(|i| 700.0 - i as f64 * 23.37).collect();
+    let texto = |y: f64| format!("BT /F1 9 Tf 0 0 1 rg 60 {y:.3} Td (https://www.example.com/pagina) Tj ET\n0 0 1 RG 0.303 w 60 {0:.3} m 178 {0:.3} l S\n", y - 0.83);
+    let enlace = |y: &f64| lopdf::dictionary! { "Type" => "Annot", "Subtype" => "Link", "Rect" => vec![59.into(), Object::Real(y - 2.0), 195.into(), Object::Real(y + 8.0)] }.into();
+    let c = hecho(alturas.iter().map(|y| texto(*y)).collect(), alturas.iter().map(enlace).collect());
+    assert_eq!((c.campos, c.letras_fijas), (20, 0), "{:?}", c.motivos);
+
+    // Una línea que lleva aparte lo que hay que leer: PDFium no da sus letras
+    let c = hecho("BT /F1 12 Tf 60 700 Td (Primera) Tj ET\n/Span <</ActualText (Otra cosa)>> BDC BT /F1 12 Tf 60 650 Td (Texto inventado) Tj ET EMC\n".into(), vec![]);
+    let d = Document::load_mem(&c.pdf).unwrap();
+    assert_eq!((c.letras_fijas, textos_de_los_campos(&d)), (0, vec!["Primera".to_string(), "Texto inventado".into()]), "{:?}", c.motivos);
 }
 
 /// Mover, cambiar de tamaño y borrar campos: se comprueba en el dibujo de la página.

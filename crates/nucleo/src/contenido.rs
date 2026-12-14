@@ -140,6 +140,8 @@ impl Glifo {
 pub struct Trazo {
     pub caja: Caja,
     pub color: Color,
+    /// Es una línea y no un rectángulo relleno: PDFium redondea su grosor de otra forma.
+    pub linea: bool,
     flujo: usize,
     /// Las órdenes que lo dibujan, de la primera a la última.
     ordenes: (usize, usize),
@@ -426,7 +428,7 @@ impl Lector<'_> {
                         } else {
                             e.relleno.clone()
                         };
-                        self.sal.trazos.push(Trazo { caja, color, flujo: aqui, ordenes: (desde, i) });
+                        self.sal.trazos.push(Trazo { caja, color, linea: o.operator == "S", flujo: aqui, ordenes: (desde, i) });
                     }
                     if std::mem::take(&mut recortar) {
                         let c = caja_de(&trazo);

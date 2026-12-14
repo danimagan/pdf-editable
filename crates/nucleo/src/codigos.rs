@@ -33,6 +33,8 @@ pub struct Fuente {
     anchos: HashMap<u32, f64>,
     ancho_resto: f64,
     unicode: HashMap<u32, String>,
+    /// El carácter de cada código según la codificación que declara. Solo en las simples que declaran una.
+    declarados: Vec<Option<char>>,
 }
 
 enum Codigos {
@@ -83,6 +85,7 @@ impl Fuente {
             anchos: HashMap::new(),
             ancho_resto: 0.0,
             unicode,
+            declarados: Vec::new(),
         };
         if d.get(b"Subtype").and_then(Object::as_name).ok() == Some(b"Type0") { f.compuesta(doc, d) } else { f.simple(doc, d) }
         f
@@ -95,6 +98,9 @@ impl Fuente {
             self.traba = Some(Traba::Tipo3);
             lista(doc, d, b"FontMatrix").and_then(|m| numero(doc, m.first()?)).unwrap_or(0.001) * 1000.0
         } else {
+            if d.has(b"Encoding") {
+                self.declarados = codificacion(doc, d);
+            }
             1.0
         };
         let primero = d.get(b"FirstChar").ok().and_then(|o| numero(doc, o)).unwrap_or(0.0) as u32;
@@ -179,6 +185,12 @@ impl Fuente {
                 }
             }
         }
+    }
+
+    /// Qué carácter es una letra según la codificación de la fuente. Solo para las que no dice nadie más.
+    pub fn declarado(&self, bytes: &[u8]) -> Option<String> {
+        let &[c] = bytes else { return None };
+        self.declarados.get(c as usize).copied().flatten().map(String::from)
     }
 
     /// Parte un texto en letras.

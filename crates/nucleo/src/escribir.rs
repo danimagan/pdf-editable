@@ -367,7 +367,14 @@ pub fn campos(
         if let Some(t) = l.subrayado.map(|t| &p.trazos[t]) {
             let [x0, y0, x1, y1] = t.caja;
             let fin = ordenes.len() - b"EMC\n".len();
-            let raya = format!("q {} {} {} {} {} re f Q\n", orden_de_color(&t.color, false, || None), n(x0 - izquierda), n(y0 - abajo), n(x1 - x0), n(y1 - y0));
+            let (x0, y0, x1, y1) = (x0 - izquierda, y0 - abajo, x1 - izquierda, y1 - abajo);
+            let color = orden_de_color(&t.color, t.linea, || None);
+            let raya = if t.linea {
+                let y = n((y0 + y1) / 2.0);
+                format!("q {color} {} w {} {y} m {} {y} l S Q\n", n(y1 - y0), n(x0), n(x1))
+            } else {
+                format!("q {color} {} {} {} {} re f Q\n", n(x0), n(y0), n(x1 - x0), n(y1 - y0))
+            };
             ordenes.splice(fin..fin, raya.into_bytes());
         }
         let (cos, sen) = [(1, 0), (0, 1), (-1, 0), (0, -1)][l.giro as usize];

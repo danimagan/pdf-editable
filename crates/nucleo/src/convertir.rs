@@ -222,7 +222,19 @@ impl Hoja {
                 }
             }
         }
-        let interpretado = interpretar(doc, id).filter(|p| !p.glifos.is_empty());
+        let mut interpretado = interpretar(doc, id).filter(|p| !p.glifos.is_empty());
+        // Si una línea lleva aparte lo que hay que leer (`ActualText`), PDFium lo da entero en la primera letra y se salta
+        // las demás. Ahí vale lo que dice la codificación de la fuente
+        if let Some(Interpretado { glifos, fuentes, .. }) = &mut interpretado {
+            for g in glifos.iter_mut().filter(|g| g.texto.is_none()) {
+                g.texto = match leidas.buscar(g.origen()) {
+                    // Un espacio no es una letra que se vea
+                    Some(t) if t.trim().is_empty() => Some(t),
+                    Some(t) if t.chars().count() == 1 => None,
+                    _ => fuentes[g.estilo.fuente].declarado(&g.bytes),
+                };
+            }
+        }
         let (caja, giro) = medidas(doc, id);
         Hoja { id, interpretado, leidas, colores, enlaces: enlaces(doc, id), caja, giro, intocables: HashSet::new(), simbolos: HashSet::new(), lineas: Vec::new(), campos: Vec::new(), editables: 0 }
     }
