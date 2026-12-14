@@ -497,6 +497,10 @@ impl Trabajo {
         self.parada.parar();
     }
 
+    pub fn convirtiendo(&self) -> bool {
+        self.ver().get_pantalla() == Pantalla::Convirtiendo || self.parada.ocupado.load(Ordering::SeqCst)
+    }
+
     /// Antes de salir: corta lo que haya a medias y espera a que no quede nada sin cerrar.
     pub fn terminar(&self) {
         self.parada.parar();

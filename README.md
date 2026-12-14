@@ -62,7 +62,7 @@ Al activarlo aparece **Al usar el menú contextual**, donde puedes elegir **Conv
 | Base: repositorio, pruebas y control de privacidad | ✅ Hecha |
 | PDF digitales | ⏳ En curso |
 | Tipografía | ⏳ En curso |
-| Aplicación con ventana: la conversión, el segundo plano, la configuración, el editor y el icono están programados, y la conversión, probada a mano; solo faltan las actualizaciones | ⏳ En curso |
+| Aplicación con ventana: la conversión, el segundo plano, la configuración, el editor, el icono y las actualizaciones están programados, y la conversión, probada a mano; falta publicar la primera versión para probar las actualizaciones de verdad | ⏳ En curso |
 | Seguridad: los PDF ya se abren en un proceso aislado y las pruebas con PDF deformados están hechas; falta la auditoría | ⏳ En curso |
 | Publicación de la versión 1.0.0 | ⚪ Pendiente |
 | PDF escaneados | ⚪ Después de la 1.0.0 |
@@ -89,9 +89,11 @@ Un PDF puede venir manipulado para atacar al programa que lo abre. Por eso, tant
 - **Siempre activo:** si Windows no deja crear ese proceso, el PDF no se abre.
 - **Al convertir:** el editable sale sin JavaScript, adjuntos ni acciones peligrosas, como abrir programas.
 - **Al guardar desde el editor:** esa misma limpieza es opcional y viene apagada. Se activa en **Configuración**.
+- **Conexión a internet:** la aplicación solo se conecta para buscar en GitHub si hay una versión nueva y descargarla si lo pides (todavía no hay ninguna publicada). Busca al abrirse, una vez al día como mucho, y no envía nada tuyo ni de tus documentos. La búsqueda al abrir se desactiva en **Configuración › Aplicación**, donde también está **Buscar ahora**.
 - **Lo que deja en tu equipo:** la configuración (`%APPDATA%\PDF Editable\config.toml`), sin contraseñas ni nombres de documentos, y una carpeta que Windows reserva a ese proceso, la única donde puede escribir (`%LOCALAPPDATA%\Packages\dmgtools.pdf-editable.aislado`). Si usas la aplicación desde una carpeta de red o algunas memorias USB, también una copia de sus archivos en `%LOCALAPPDATA%\PDF Editable\aislado`.
   - **Para abrir una sola ventana:** dos archivos pequeños en `%APPDATA%\PDF Editable`: `instancia`, que se borra al cerrar la aplicación, e `instancia.bloqueo`, vacío. Si la abres otra vez, la nueva le pasa sus PDF a la que ya estaba por una conexión dentro del propio equipo (`127.0.0.1`), protegida con una clave al azar.
   - **Si activas el menú contextual:** sus entradas en el registro de tu usuario (`HKCU\Software\Classes`), sin permisos de administrador. Al desactivarlo, se quitan.
+  - **Para las actualizaciones:** `%APPDATA%\PDF Editable\actualizaciones.txt`, con la fecha de la última búsqueda y la versión de la aplicación. Lo que se descargue irá a `%LOCALAPPDATA%\PDF Editable\actualizacion`, que se vacía al abrirla.
 
 > ⚠️ **Aviso**
 >
@@ -173,6 +175,10 @@ Con `--help` salen todas.
 | [serde](https://github.com/serde-rs/serde) y [postcard](https://github.com/jamesmunns/postcard) | Pasar datos entre la aplicación y ese proceso |
 | [Slint](https://github.com/slint-ui/slint) | La ventana |
 | [rfd](https://github.com/PolyMeilex/rfd) | Elegir archivos y carpetas en la ventana |
+| [ureq](https://github.com/algesten/ureq) y [rustls](https://github.com/rustls/rustls) | Conectarse con GitHub de forma segura para buscar y descargar versiones nuevas |
+| [serde_json](https://github.com/serde-rs/json) | Leer la respuesta de GitHub |
+| [sha2](https://github.com/RustCrypto/hashes) y [minisign-verify](https://github.com/jedisct1/rust-minisign-verify) | Comprobar la suma y la firma de lo descargado |
+| [minisign](https://github.com/jedisct1/rust-minisign) | Solo en las pruebas: firmar versiones inventadas |
 | [Fluent System Icons](https://github.com/microsoft/fluentui-system-icons) | Los iconos de la ventana |
 | [resvg](https://github.com/linebender/resvg) | Dibujar los iconos de la aplicación y del editor al compilarla |
 

@@ -2,7 +2,7 @@
 
 import { Button, ComboBox, ScrollView, SpinBox, Switch } from "std-widgets.slint";
 import { BarraSuperior, Estilo, FilaAjuste, GrupoAjustes, Iconos, TituloSeccion } from "../estilo.slint";
-import { Ajustes, Desplazar } from "../tipos.slint";
+import { Actualizacion, Ajustes, Desplazar } from "../tipos.slint";
 
 component FilaInterruptor inherits FilaAjuste {
     in property <bool> puesto;
@@ -38,6 +38,10 @@ export component PantallaConfiguracion {
     callback cambiados();
     callback atras();
     callback acerca_de();
+    in property <Actualizacion> actualizacion;
+    callback buscar_actualizaciones();
+    callback actualizar();
+    callback cancelar_actualizacion();
 
     // «Otro» sigue elegido aunque el número coincida con uno de la lista
     property <bool> otro_limite: root.ajustes.max_paginas != 0 && root.ajustes.max_paginas != 30 && root.ajustes.max_paginas != 50 && root.ajustes.max_paginas != 100;
@@ -203,10 +207,39 @@ export component PantallaConfiguracion {
                             Text { text: "%"; vertical_alignment: center; color: Estilo.texto; }
                         }
                     }
+                    FilaInterruptor {
+                        icono: Iconos.actualizaciones;
+                        titulo: "Buscar actualizaciones al abrir";
+                        descripcion: "Una vez al día como mucho";
+                        puesto: root.ajustes.actualizaciones;
+                        cambiar(v) => { root.ajustes.actualizaciones = v; root.cambiados(); }
+                    }
+                    FilaAjuste {
+                        icono: Iconos.actualizar;
+                        titulo: "Versión " + root.version;
+                        descripcion: root.actualizacion.texto;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            if root.actualizacion.boton != "" : Button {
+                                text: root.actualizacion.boton;
+                                primary: true;
+                                clicked => { root.actualizar(); }
+                            }
+                            if root.actualizacion.se_cancela : Button {
+                                text: "Cancelar";
+                                clicked => { root.cancelar_actualizacion(); }
+                            }
+                            if !root.actualizacion.se_cancela : Button {
+                                text: "Buscar ahora";
+                                enabled: !root.actualizacion.en_marcha;
+                                clicked => { root.buscar_actualizaciones(); }
+                            }
+                        }
+                    }
                     FilaAjuste {
                         icono: Iconos.info;
                         titulo: "Acerca de";
-                        descripcion: "Versión " + root.version;
+                        descripcion: "Licencia y con qué está hecha la app";
                         Button {
                             text: "Ver";
                             accessible_label: "Acerca de";

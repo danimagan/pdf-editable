@@ -2,7 +2,7 @@
 
 import { Button, LineEdit, Palette } from "std-widgets.slint";
 import { Dialogo, Estilo } from "estilo.slint";
-import { Ajustes, Archivo, Pantalla } from "tipos.slint";
+import { Actualizacion, Ajustes, Archivo, Pantalla } from "tipos.slint";
 import { PantallaInicio } from "pantallas/inicio.slint";
 import { PantallaLista } from "pantallas/lista.slint";
 import { PantallaConvirtiendo } from "pantallas/convirtiendo.slint";
@@ -12,7 +12,7 @@ import { PantallaAcerca } from "pantallas/acerca.slint";
 
 export * from "editor.slint";
 export { Bandeja } from "bandeja.slint";
-export { Ajustes, Archivo, Pantalla }
+export { Actualizacion, Ajustes, Archivo, Pantalla }
 export { Estado } from "tipos.slint";
 
 export component Ventana inherits Window {
@@ -80,6 +80,13 @@ export component Ventana inherits Window {
     callback ajustes_cambiados();
     callback abrir_enlace(string);
 
+    in property <Actualizacion> actualizacion;
+    callback buscar_actualizaciones();
+    callback actualizar();
+    callback novedades();
+    callback cancelar_actualizacion();
+    callback dejar_actualizacion();
+
     function aplicar() {
         Palette.color_scheme = root.ajustes.tema == 1 ? ColorScheme.light : root.ajustes.tema == 2 ? ColorScheme.dark : ColorScheme.unknown;
         Estilo.escala_texto = (root.ajustes.tamano_texto > 0 ? root.ajustes.tamano_texto : root.tamano_sistema) / 100;
@@ -130,6 +137,11 @@ export component Ventana inherits Window {
                 elegir_pdf => { root.elegir_pdf(); }
                 elegir_carpeta => { root.elegir_carpeta(); }
                 editar => { root.editar_otro(); }
+                actualizacion: root.actualizacion;
+                actualizar => { root.actualizar(); }
+                novedades => { root.novedades(); }
+                cancelar_actualizacion => { root.cancelar_actualizacion(); }
+                dejar_actualizacion => { root.dejar_actualizacion(); }
                 ver_guardados => { root.ver_guardados(); }
                 configuracion => { root.configurar(); }
             }
@@ -190,6 +202,10 @@ export component Ventana inherits Window {
                 version: root.version;
                 paso_pagina: root.paso_pagina;
                 cambiados => { root.ajustes_cambiados(); }
+                actualizacion: root.actualizacion;
+                buscar_actualizaciones => { root.buscar_actualizaciones(); }
+                actualizar => { root.actualizar(); }
+                cancelar_actualizacion => { root.cancelar_actualizacion(); }
                 atras => { root.pantalla = root.anterior; }
                 acerca_de => { root.pantalla = Pantalla.acerca; }
             }

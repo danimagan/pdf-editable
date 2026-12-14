@@ -1,7 +1,70 @@
 // Inicio: zona para soltar PDF o carpetas, y los botones para elegirlos.
 
-import { Button } from "std-widgets.slint";
-import { BarraSuperior, Estilo, Iconos } from "../estilo.slint";
+import { Button, ProgressIndicator } from "std-widgets.slint";
+import { BarraSuperior, BotonIcono, Estilo, Iconos } from "../estilo.slint";
+import { Actualizacion } from "../tipos.slint";
+
+/// Hay una versión nueva, se está descargando, ha fallado o se acaba de instalar.
+component AvisoActualizacion inherits Rectangle {
+    in property <Actualizacion> a;
+    callback actualizar();
+    callback novedades();
+    callback cancelar();
+    callback cerrar();
+
+    accessible_role: groupbox;
+    accessible_label: root.a.texto;
+    border_radius: Estilo.radio_capa;
+    border_width: 1px;
+    border_color: Estilo.borde_capa;
+    background: root.a.mal ? Estilo.error_fondo : root.a.bien ? Estilo.exito_fondo : Estilo.capa;
+    VerticalLayout {
+        padding: 8px;
+        padding_left: 16px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 12px;
+            Image {
+                cross_axis_self_alignment: center;
+                width: 20px;
+                source: root.a.mal ? Iconos.error : root.a.bien ? Iconos.correcto : Iconos.actualizar;
+                colorize: root.a.mal ? Estilo.error : root.a.bien ? Estilo.exito : Estilo.acento;
+            }
+            Text {
+                horizontal_stretch: 1;
+                vertical_alignment: center;
+                min_height: 32px;
+                text: root.a.texto;
+                font_size: Estilo.letra_cuerpo;
+                color: root.a.mal ? Estilo.en_error_fondo : root.a.bien ? Estilo.en_exito_fondo : Estilo.texto;
+                wrap: word_wrap;
+            }
+            if root.a.novedades : Button {
+                cross_axis_self_alignment: center;
+                text: "Novedades";
+                clicked => { root.novedades(); }
+            }
+            if root.a.boton != "" : Button {
+                cross_axis_self_alignment: center;
+                text: root.a.boton;
+                primary: true;
+                clicked => { root.actualizar(); }
+            }
+            if root.a.se_cancela : Button {
+                cross_axis_self_alignment: center;
+                text: "Cancelar";
+                clicked => { root.cancelar(); }
+            }
+            if !root.a.en_marcha : BotonIcono {
+                cross_axis_self_alignment: center;
+                icono: Iconos.cerrar;
+                etiqueta: "Cerrar el aviso";
+                clicked => { root.cerrar(); }
+            }
+        }
+        if root.a.avance >= 0 : ProgressIndicator { progress: root.a.avance; }
+    }
+}
 
 export component PantallaInicio {
     in property <bool> arrastrando;
@@ -14,12 +77,29 @@ export component PantallaInicio {
     callback editar();
     callback ver_guardados();
     callback configuracion();
+    in property <Actualizacion> actualizacion;
+    callback actualizar();
+    callback novedades();
+    callback cancelar_actualizacion();
+    callback dejar_actualizacion();
 
     VerticalLayout {
         BarraSuperior {
             titulo: "PDF Editable";
             con_configuracion: true;
             configuracion => { root.configuracion(); }
+        }
+        if root.actualizacion.visible : HorizontalLayout {
+            padding_left: Estilo.margen;
+            padding_right: Estilo.margen;
+            padding_bottom: 12px;
+            AvisoActualizacion {
+                a: root.actualizacion;
+                actualizar => { root.actualizar(); }
+                novedades => { root.novedades(); }
+                cancelar => { root.cancelar_actualizacion(); }
+                cerrar => { root.dejar_actualizacion(); }
+            }
         }
         HorizontalLayout {
             padding_left: Estilo.margen;

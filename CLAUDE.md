@@ -49,6 +49,8 @@ App para Windows 10 y 11 (64 bits), en [Rust](https://github.com/rust-lang/rust)
 | `ajustes.rs` | La configuración, en `%APPDATA%\PDF Editable\config.toml` |
 | `sistema.rs` | Lo que se pide a Windows: abrir archivos y carpetas, el tamaño del texto y el icono de las ventanas |
 | `integracion.rs` | El menú contextual «Hacer PDF editable», en el registro del usuario |
+| `actualizador.rs` | El actualizador, sin ventana: busca la última versión en GitHub, la descarga y comprueba la suma SHA-256 y la firma [minisign](https://github.com/jedisct1/minisign) |
+| `actualizaciones.rs` | El aviso de Inicio y las filas de Configuración. Instala cuando no se está convirtiendo ni hay editores abiertos, y solo si la app se puso con el instalador (archivo `instalacion` junto al ejecutable); si no, abre la página de la versión |
 | `editor.rs` | La ventana del editor de campos |
 
 ## ⚙️ Órdenes
@@ -75,6 +77,7 @@ herramientas/crear-corpus.sh              # solo si cambia el corpus
 - **Terminal:** `crates/cli/tests/terminal.rs` prueba la orden entera sobre una copia del corpus.
 - **Ventanas:** `crates/app/tests/conversion.rs` recorre la principal, sin pantalla, y `crates/app/tests/ventana.rs`, el editor. Con `CAPTURAS=<carpeta>` guardan imágenes.
 - **Ventana única y menú contextual:** `crates/app/tests/instancia.rs` prueba que la segunda ventana le pasa sus PDF a la primera. La prueba del registro está en `crates/app/src/integracion.rs`: solo se ejecuta en Windows y usa otra rama, para no tocar el menú de verdad.
+- **Actualizaciones:** `crates/app/tests/actualizar.rs` hace todo el recorrido contra un servidor local que imita a GitHub, incluidas descargas manipuladas. Con `CAPTURAS=<carpeta>` guarda imágenes.
 - **Iconos de la app y del editor:** solo se guardan en SVG, porque el control de privacidad no admite binarios. Al compilar para Windows, `crates/app/build.rs` los dibuja en todos los tamaños con [resvg](https://github.com/linebender/resvg), dependencia solo de compilación, y los mete en el ejecutable: el 1 es el de la app y el 2, el del editor. `sistema.rs` los pone en el título de sus ventanas.
 - **Aislamiento:** `crates/aislado/tests/aislamiento.rs` intenta leer, escribir, conectarse… desde dentro. Solo comprueba algo en Windows; en WSL pasa sin hacer nada. Para probarlo desde WSL, se compila con [cargo-xwin](https://github.com/rust-cross/cargo-xwin) y se ejecuta el `.exe` en una carpeta de `C:`, con `PDF_EDITABLE_PDFIUM` apuntando a la carpeta de `pdfium.dll`:
 
@@ -102,4 +105,5 @@ AR_x86_64_pc_windows_msvc=llvm-ar-21 cargo xwin test --no-run --target x86_64-pc
 - **Tipos que pasan de un proceso a otro:** las variantes con `#[serde(skip)]` van al final del `enum`; si no, las de detrás cambian de número por el camino.
 - **PDF de prueba nuevos:** siempre con `herramientas/crear-corpus.sh`, que necesita [Chrome](https://www.google.com/chrome/) y [OpenSSL](https://github.com/openssl/openssl) y actualiza `SHA256SUMS`. Los que salen de una página web parten de `herramientas/corpus/*.html`; los demás, de `crates/nucleo/examples/corpus.rs`.
 - **Datos inventados:** con ceros (`00000000T`, `ES00 0000 0000 0000 0000 0000`, `900 000 000`, `pruebas@example.com`) para no hacer saltar el control de privacidad.
+- **Actualizaciones:** ninguna descarga se instala sin que coincidan la suma SHA-256 y la firma [minisign](https://github.com/jedisct1/minisign). La clave pública va en `CLAVE_PUBLICA`, en `crates/app/src/actualizador.rs` (aún vacía: se rechaza todo), y la secreta, nunca en el repositorio.
 - **Sumas SHA-256 de `recursos.sh`:** se cambian solo tras verificar la atestación de cada archivo de [pdfium-binaries](https://github.com/bblanchon/pdfium-binaries): `gh attestation verify <archivo> -R bblanchon/pdfium-binaries`.

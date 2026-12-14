@@ -30,6 +30,20 @@ export struct Ajustes {
     tamano_texto: int,         // 0 el del sistema · si no, el porcentaje (80-225)
     menu_contextual: bool,
     segundo_plano: bool,       // lo que llega del menú contextual se convierte sin ventana
+    actualizaciones: bool,     // se buscan al abrir
+}
+
+/// Cómo va la actualización. Los textos los pone Rust.
+export struct Actualizacion {
+    texto: string,
+    boton: string,             // «Actualizar», «Descargar», «Reintentar» o ninguno
+    novedades: bool,
+    en_marcha: bool,
+    se_cancela: bool,
+    avance: float,             // de 0 a 1 · -1, sin barra
+    mal: bool,
+    bien: bool,
+    visible: bool,             // el aviso de Inicio
 }
 
 export global Estados {

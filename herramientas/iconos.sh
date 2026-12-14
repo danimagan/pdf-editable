@@ -59,6 +59,8 @@ iconos=(
     "limpiar|broom"
     "tema|dark_theme"
     "menu|cursor_click"
+    "actualizar|arrow_download"
+    "actualizaciones|arrow_sync_circle"
 )
 
 titulo() { local s="" w; for w in ${1//_/ }; do s+="${s:+ }${w^}"; done; printf '%s' "$s"; }

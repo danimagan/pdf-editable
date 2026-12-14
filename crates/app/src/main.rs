@@ -24,6 +24,7 @@ fn main() -> Result<(), slint::PlatformError> {
     let p = principal::preparar(&v, aislado::Taller::nuevo(None));
     p.escuchar_a_windows();
     p.escuchar_a_otras();
+    p.buscar_actualizaciones();
     p.atender(pedido);
     // Sigue mientras quede alguna ventana, aunque sea la de un editor, o el icono junto al reloj
     let fin = slint::run_event_loop();

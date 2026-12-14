@@ -19,12 +19,20 @@ aislado = { path = "../aislado" }
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "renderer-femtovg", "renderer-software", "backend-winit", "accessibility", "raw-window-handle-06", "unstable-winit-030", "system-tray"] }
 # Diálogos del sistema para abrir y guardar
 rfd = "0.18"
+# Actualizador: conexión segura sin OpenSSL, la suma, la firma minisign (solo se comprueba) y la respuesta de GitHub
+ureq = { version = "3.6", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+sha2 = "0.11"
+minisign-verify = "0.3"
+serde_json = "1"
 
 # Abrir archivos con su programa y leer el tamaño del texto
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging", "Win32_System_Registry"] }
 
 [dev-dependencies]
+# Firma las versiones inventadas de las pruebas, con una clave nueva cada vez
+minisign = "0.11"
 image = { version = "0.25", default-features = false, features = ["png"] }
 
 [build-dependencies]

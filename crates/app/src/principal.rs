@@ -4,7 +4,7 @@ use crate::editor::{self, Control};
 use crate::instancia::{self, Pedido};
 use crate::sistema::Icono;
 use crate::trabajo::Trabajo;
-use crate::{Ajustes, Ventana, VentanaEditor, ajustes, bandeja, integracion, sistema};
+use crate::{Ajustes, Ventana, VentanaEditor, actualizaciones, ajustes, bandeja, integracion, sistema};
 use aislado::Taller;
 use nucleo::Error;
 use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
@@ -136,6 +136,18 @@ impl Principal {
         delante(v.window());
         abrir_luego(&c, ruta);
         editores.push((v, c));
+    }
+
+    /// Busca versiones nuevas, si toca, y atiende a los botones.
+    pub fn buscar_actualizaciones(&self) {
+        let p = self.clone();
+        actualizaciones::conectar(&self.ver(), actualizaciones::Medios::de_verdad(move || p.a_medias()));
+    }
+
+    /// Se está convirtiendo o hay un editor abierto: si la app se cerrara, se perdería algo.
+    #[doc(hidden)]
+    pub fn a_medias(&self) -> bool {
+        self.trabajo.convirtiendo() || self.editores.borrow().iter().any(|(v, _)| v.window().is_visible())
     }
 
     /// Los PDF que hay abiertos en el editor, para las pruebas.
