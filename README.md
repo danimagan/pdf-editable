@@ -72,7 +72,7 @@ Un PDF puede venir manipulado para atacar al programa que lo abre. Por eso, tant
 - **Siempre activo:** si Windows no deja crear ese proceso, el PDF no se abre.
 - **Al convertir:** el editable sale sin JavaScript, adjuntos ni acciones peligrosas, como abrir programas.
 - **Al guardar desde el editor:** esa misma limpieza es opcional y viene apagada. Se activa en **Configuración**.
-- **Lo que deja en tu equipo:** la configuración (`%APPDATA%\PDF Editable\config.toml`), sin contraseñas ni nombres de documentos, y una carpeta que Windows reserva a ese proceso, la única donde puede escribir (`%LOCALAPPDATA%\Packages\danimagan.pdf-editable.aislado`). Si usas la aplicación desde una carpeta de red o algunas memorias USB, también una copia de sus archivos en `%LOCALAPPDATA%\PDF Editable\aislado`.
+- **Lo que deja en tu equipo:** la configuración (`%APPDATA%\PDF Editable\config.toml`), sin contraseñas ni nombres de documentos, y una carpeta que Windows reserva a ese proceso, la única donde puede escribir (`%LOCALAPPDATA%\Packages\dmgtools.pdf-editable.aislado`). Si usas la aplicación desde una carpeta de red o algunas memorias USB, también una copia de sus archivos en `%LOCALAPPDATA%\PDF Editable\aislado`.
 
 > ⚠️ **Aviso**
 >
@@ -165,4 +165,4 @@ Todos los PDF de [`tests/corpus`](tests/corpus) son **inventados**: ningún dato
 
 ## 📜 Licencia
 
-[MIT](LICENSE) © 2026 danimagan
+[MIT](LICENSE) © 2026 dmgtools

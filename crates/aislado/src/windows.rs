@@ -26,7 +26,7 @@ use windows_sys::Win32::System::Threading::*;
 
 /// De él sale la identidad del proceso. Windows la registra la primera vez, con una carpeta propia en `Packages`: es el
 /// único sitio donde el proceso puede escribir.
-const NOMBRE: &str = "danimagan.pdf-editable.aislado";
+const NOMBRE: &str = "dmgtools.pdf-editable.aislado";
 /// Memoria que puede usar: 2 GB. Un PDF de 200 MB, el máximo por defecto, se tiene varias veces a la vez.
 const MEMORIA: usize = 2 << 30;
 const LEER_Y_EJECUTAR: u32 = FILE_GENERIC_READ | FILE_GENERIC_EXECUTE;
