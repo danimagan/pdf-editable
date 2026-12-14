@@ -141,7 +141,7 @@ impl Principal {
     /// Busca versiones nuevas, si toca, y atiende a los botones.
     pub fn buscar_actualizaciones(&self) {
         let p = self.clone();
-        actualizaciones::conectar(&self.ver(), actualizaciones::Medios::de_verdad(move || p.a_medias()));
+        actualizaciones::conectar(&self.ver(), actualizaciones::Medios::de_verdad(move || p.a_medias() || aislado::avisado(aislado::EN_USO)));
     }
 
     /// Se está convirtiendo o hay un editor abierto: si la app se cerrara, se perdería algo.

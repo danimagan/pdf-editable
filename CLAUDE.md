@@ -10,7 +10,8 @@ App para Windows 10 y 11 (64 bits), en [Rust](https://github.com/rust-lang/rust)
 | `crates/app` | La app con ventanas, `pdf-editable-app`, con [Slint](https://github.com/slint-ui/slint): la principal, que convierte, y la del editor de campos |
 | `ui` | `app.slint` (ventana principal), `pantallas/` (las suyas), `editor.slint`, `tipos.slint` (lo que comparten las pantallas), `estilo.slint`, `bandeja.slint` (el icono junto al reloj), `iconos/` (los de los botones) e `icono/` (el de la app, `pdf-editable.svg`, y el de las ventanas del editor, `editor.svg`; para tamaños pequeños, `pdf-editable-pequeno.svg`, que es también el de junto al reloj, y `editor-pequeno.svg`) |
 | `tests/corpus` | PDF inventados y su `SHA256SUMS`, los únicos que admite el control de privacidad |
-| `herramientas` | Recursos, corpus, control de privacidad y hooks de git |
+| `herramientas` | Recursos, corpus, licencias de terceros, control de privacidad y hooks de git |
+| `packaging/windows` | El instalador, con [Inno Setup](https://github.com/jrsoftware/issrc) (`instalador.iss`), el script que lo crea junto con el `.zip` portable, en `dist/` (`empaquetar.ps1`), y el que prueba los dos (`probar.ps1`) |
 
 | Módulo de `crates/nucleo/src` | Qué hace |
 |---|---|
@@ -41,7 +42,7 @@ App para Windows 10 y 11 (64 bits), en [Rust](https://github.com/rust-lang/rust)
 
 | Módulo de `crates/app/src` | Qué hace |
 |---|---|
-| `main.rs` | Los argumentos: `[<pdf \| carpeta>...]` añade a la lista; `--menu <pdf \| carpeta>...`, lo mismo desde el menú contextual, en segundo plano si así está en Configuración; `--editar [<pdf>]` abre solo el editor |
+| `main.rs` | Los argumentos: `[<pdf \| carpeta>...]` añade a la lista; `--menu <pdf \| carpeta>...`, lo mismo desde el menú contextual, en segundo plano si así está en Configuración; `--editar [<pdf>]` abre solo el editor; `--desinstalar [--con-configuracion]` quita lo que la app deja en Windows |
 | `principal.rs` | La ventana principal, lo que se suelta en ella, lo que le pasan las otras y las ventanas del editor que abre |
 | `instancia.rs` | Una sola ventana: las que se abren después le pasan sus PDF y se cierran |
 | `trabajo.rs` | La lista: revisa los PDF, los convierte en otro hilo y escribe lo que dice cada fila. En segundo plano convierte solo, sin esperar al botón |
@@ -49,6 +50,7 @@ App para Windows 10 y 11 (64 bits), en [Rust](https://github.com/rust-lang/rust)
 | `ajustes.rs` | La configuración, en `%APPDATA%\PDF Editable\config.toml` |
 | `sistema.rs` | Lo que se pide a Windows: abrir archivos y carpetas, el tamaño del texto y el icono de las ventanas |
 | `integracion.rs` | El menú contextual «Hacer PDF editable», en el registro del usuario |
+| `desinstalar.rs` | Lo que hace `--desinstalar`, que lanza el desinstalador: quita el menú contextual, la identidad del proceso aislado y los archivos de trabajo. La configuración, solo si se pide |
 | `actualizador.rs` | El actualizador, sin ventana: busca la última versión en GitHub, la descarga y comprueba la suma SHA-256 y la firma [minisign](https://github.com/jedisct1/minisign) |
 | `actualizaciones.rs` | El aviso de Inicio y las filas de Configuración. Instala cuando no se está convirtiendo ni hay editores abiertos, y solo si la app se puso con el instalador (archivo `instalacion` junto al ejecutable); si no, abre la página de la versión |
 | `editor.rs` | La ventana del editor de campos |
@@ -85,6 +87,18 @@ herramientas/crear-corpus.sh              # solo si cambia el corpus
 AR_x86_64_pc_windows_msvc=llvm-ar-21 cargo xwin test --no-run --target x86_64-pc-windows-msvc -p aislado --test aislamiento
 ```
 
+- **Empaquetar desde WSL:** necesita [Inno Setup](https://github.com/jrsoftware/issrc) 6 en Windows. `probar.ps1` instala y desinstala de verdad, así que falla si la app ya está instalada. Con `-Todo`, solo en la CI: cambia el menú contextual y el PATH del usuario.
+
+```bash
+herramientas/recursos.sh win-x64
+python3 -I herramientas/licencias.py      # crea recursos/LICENCIAS-DE-TERCEROS.txt
+AR_x86_64_pc_windows_msvc=llvm-ar-21 cargo xwin build --locked --release --target x86_64-pc-windows-msvc -p pdf-editable-app -p pdf-editable
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w packaging/windows/empaquetar.ps1)" -Bin 'target\x86_64-pc-windows-msvc\release'
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w packaging/windows/probar.ps1)"
+```
+
+- **Publicar:** `.github/workflows/compilar.yml`, con una etiqueta `vX.Y.Z` igual a la versión de `Cargo.toml`. Necesita la sección de esa versión en `CHANGELOG.md` (aún no existe), `CLAVE_PUBLICA` y los secrets `MINISIGN_SECRET_KEY` y `MINISIGN_PASSWORD`.
+
 ## 📐 Reglas
 
 - **Solo Windows:** ni versión, ni paquetes, ni CI para Linux.
@@ -93,6 +107,7 @@ AR_x86_64_pc_windows_msvc=llvm-ar-21 cargo xwin test --no-run --target x86_64-pc
 - **Idioma:** documentación e interfaz, solo en español.
 - **Errores y registros:** nunca incluyen texto ni títulos de documentos.
 - **Pruebas con PDFium:** en una sola función por ejecutable de pruebas, porque no admite varios hilos a la vez.
+- **Instalador:** no cambies nunca `Id` en `instalador.iss`: con otro, Windows la trataría como otra app y no se actualizaría. `App` y `EnUso` tienen que coincidir con `APP_ABIERTA` y `EN_USO`, de `crates/aislado/src/lib.rs`: son los avisos con los que el instalador sabe si la app, un editor suelto o la terminal siguen abiertos.
 
 ## 🔒 Privacidad y seguridad
 

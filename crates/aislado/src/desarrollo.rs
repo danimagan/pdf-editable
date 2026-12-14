@@ -26,6 +26,14 @@ pub fn lanzar(t: &Taller) -> Option<(Hijo, Canal, PathBuf)> {
     Some((Hijo(Mutex::new(h)), canal, t.pdfium.clone()))
 }
 
+pub fn quitar_identidad() {}
+
+pub fn avisar(_que: &str) {}
+
+pub fn avisado(_que: &str) -> bool {
+    false
+}
+
 pub fn preparar_aislado() -> Option<Canal> {
     let copia = |f: std::os::fd::BorrowedFd| Some(File::from(f.try_clone_to_owned().ok()?));
     Some(Canal { entrada: copia(std::io::stdin().as_fd())?, salida: copia(std::io::stdout().as_fd())? })

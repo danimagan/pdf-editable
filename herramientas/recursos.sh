@@ -29,4 +29,5 @@ if ! bien; then
   bien || { echo "❌ La suma SHA-256 de PDFium no coincide: se borra" >&2; rm -f "$f"; exit 1; }
 fi
 tar xzf "$f" -C "$DESTINO" --strip-components=1 "$DENTRO"
+tar xzf "$f" -C "$DESTINO" LICENSE licenses   # para herramientas/licencias.py
 echo "✅ recursos/$PLATAFORMA listo"

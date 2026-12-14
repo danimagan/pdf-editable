@@ -19,6 +19,19 @@ pub fn menu_contextual(puesto: bool) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Lo quita si abre este ejecutable: puede ser el de otra copia de la app, la portable.
+#[cfg(windows)]
+pub fn quitar_el_mio() {
+    if let Ok(exe) = std::env::current_exe()
+        && es_de(CLASES, exe.display().to_string().trim_start_matches(r"\\?\"))
+    {
+        let _ = menu_contextual(false);
+    }
+}
+
+#[cfg(not(windows))]
+pub fn quitar_el_mio() {}
+
 #[cfg(not(windows))]
 pub fn menu_contextual(_puesto: bool) -> std::io::Result<()> {
     Ok(())
@@ -41,6 +54,12 @@ fn poner_menu(clases: &str, exe: &str) -> std::io::Result<()> {
         registro::poner(&format!(r"{clave}\command"), "", &format!("\"{exe}\" --menu \"%1\""))?;
     }
     Ok(())
+}
+
+#[cfg(windows)]
+fn es_de(clases: &str, exe: &str) -> bool {
+    let inicio = format!("\"{exe}\" ").to_lowercase();
+    DONDE.iter().any(|d| registro::leer(&format!(r"{clases}\{d}\command"), "").is_some_and(|o| o.to_lowercase().starts_with(&inicio)))
 }
 
 #[cfg(windows)]
@@ -73,10 +92,9 @@ mod registro {
         unsafe { RegDeleteTreeW(HKEY_CURRENT_USER, ancha(clave).as_ptr()) };
     }
 
-    #[cfg(test)]
     pub fn leer(clave: &str, nombre: &str) -> Option<String> {
         use windows_sys::Win32::System::Registry::{RRF_RT_REG_SZ, RegGetValueW};
-        let mut texto = [0u16; 512];
+        let mut texto = [0u16; 2048];
         let mut largo = size_of_val(&texto) as u32;
         // SAFETY: las cadenas acaban en 0 y `largo` es lo que cabe en `texto`
         let r = unsafe { RegGetValueW(HKEY_CURRENT_USER, ancha(clave).as_ptr(), ancha(nombre).as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), texto.as_mut_ptr().cast(), &mut largo) };
@@ -98,7 +116,9 @@ mod tests {
             assert_eq!(registro::leer(&clave, "MUIVerb").as_deref(), Some("Hacer PDF editable"));
             assert_eq!(registro::leer(&format!(r"{clave}\command"), "").as_deref(), Some(r#""C:\Mis programas\app.exe" --menu "%1""#));
         }
+        assert!(es_de(PRUEBA, r"c:\mis programas\APP.exe") && !es_de(PRUEBA, r"C:\otra\app.exe"));
         quitar_menu(PRUEBA);
+        assert!(!es_de(PRUEBA, r"C:\Mis programas\app.exe"));
         assert!(DONDE.iter().all(|d| registro::leer(&format!(r"{PRUEBA}\{d}"), "MUIVerb").is_none()));
         registro::quitar(PRUEBA);
     }

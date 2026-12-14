@@ -49,6 +49,26 @@ pub fn lanzar_en_crudo(t: &Taller) -> Option<(Box<dyn std::any::Any>, std::fs::F
     Some((Box::new(hijo), canal.entrada, canal.salida))
 }
 
+/// Está abierta la ventana principal. El instalador y el desinstalador lo miran antes de tocar los archivos.
+pub const APP_ABIERTA: &str = "pdf-editable-app";
+/// Hay un editor suelto abierto o la terminal está convirtiendo: usan los mismos archivos que la app.
+pub const EN_USO: &str = "pdf-editable-en-uso";
+
+/// Lo avisa a los demás programas, hasta que este proceso termine.
+pub fn avisar(que: &str) {
+    sistema::avisar(que);
+}
+
+/// Algún proceso lo está avisando.
+pub fn avisado(que: &str) -> bool {
+    sistema::avisado(que)
+}
+
+/// Al desinstalar: quita de Windows la identidad del proceso aislado, con su carpeta.
+pub fn quitar_identidad() {
+    sistema::quitar_identidad();
+}
+
 /// Lo primero de cada `main`: si el ejecutable se ha lanzado como proceso aislado, hace su trabajo y no vuelve.
 pub fn si_soy_el_aislado() {
     if std::env::args_os().nth(1).is_some_and(|a| a == ARGUMENTO) {

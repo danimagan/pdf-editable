@@ -15,7 +15,7 @@ use std::ptr::{null, null_mut};
 use std::time::Duration;
 use windows_sys::Win32::Foundation::*;
 use windows_sys::Win32::Security::Authorization::*;
-use windows_sys::Win32::Security::Isolation::{CreateAppContainerProfile, DeriveAppContainerSidFromAppContainerName};
+use windows_sys::Win32::Security::Isolation::{CreateAppContainerProfile, DeleteAppContainerProfile, DeriveAppContainerSidFromAppContainerName};
 use windows_sys::Win32::Security::*;
 use windows_sys::Win32::Storage::FileSystem::*;
 use windows_sys::Win32::System::Diagnostics::Debug::*;
@@ -82,6 +82,21 @@ impl Drop for Sid {
     fn drop(&mut self) {
         unsafe { FreeSid(self.0) };
     }
+}
+
+pub fn quitar_identidad() {
+    unsafe { DeleteAppContainerProfile(ancho(NOMBRE).as_ptr()) };
+}
+
+/// Un nombre que Windows conoce mientras dure este proceso: por eso no se cierra.
+pub fn avisar(que: &str) {
+    unsafe { CreateMutexW(null(), 0, ancho(que).as_ptr()) };
+}
+
+pub fn avisado(que: &str) -> bool {
+    let h = unsafe { OpenMutexW(SYNCHRONIZE, 0, ancho(que).as_ptr()) };
+    // Al soltarlo, se cierra
+    !h.is_null() && { drop(unsafe { OwnedHandle::from_raw_handle(h) }); true }
 }
 
 pub fn lanzar(t: &Taller) -> Option<(Hijo, Canal, PathBuf)> {

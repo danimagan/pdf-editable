@@ -28,6 +28,7 @@ Opciones:
 
 fn main() -> ExitCode {
     aislado::si_soy_el_aislado();
+    aislado::avisar(aislado::EN_USO);
     let mut rutas = Vec::new();
     let (mut analizar, mut subcarpetas, mut pdfium) = (false, true, None);
     let (mut pedir, mut mantener_clave, mut enlaces_editables, mut si_existe) = (false, true, true, SiExiste::default());

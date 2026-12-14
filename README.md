@@ -64,7 +64,7 @@ Al activarlo aparece **Al usar el menú contextual**, donde puedes elegir **Conv
 | Tipografía | ⏳ En curso |
 | Aplicación con ventana: la conversión, el segundo plano, la configuración, el editor, el icono y las actualizaciones están programados, y la conversión, probada a mano; falta publicar la primera versión para probar las actualizaciones de verdad | ⏳ En curso |
 | Seguridad: los PDF ya se abren en un proceso aislado y las pruebas con PDF deformados están hechas; falta la auditoría | ⏳ En curso |
-| Publicación de la versión 1.0.0 | ⚪ Pendiente |
+| Publicación de la versión 1.0.0: el instalador y la versión portable están programados y probados en Windows; faltan la clave de firma y publicar | ⏳ En curso |
 | PDF escaneados | ⚪ Después de la 1.0.0 |
 
 ## 📏 Límites que conviene saber
@@ -94,6 +94,7 @@ Un PDF puede venir manipulado para atacar al programa que lo abre. Por eso, tant
   - **Para abrir una sola ventana:** dos archivos pequeños en `%APPDATA%\PDF Editable`: `instancia`, que se borra al cerrar la aplicación, e `instancia.bloqueo`, vacío. Si la abres otra vez, la nueva le pasa sus PDF a la que ya estaba por una conexión dentro del propio equipo (`127.0.0.1`), protegida con una clave al azar.
   - **Si activas el menú contextual:** sus entradas en el registro de tu usuario (`HKCU\Software\Classes`), sin permisos de administrador. Al desactivarlo, se quitan.
   - **Para las actualizaciones:** `%APPDATA%\PDF Editable\actualizaciones.txt`, con la fecha de la última búsqueda y la versión de la aplicación. Lo que se descargue irá a `%LOCALAPPDATA%\PDF Editable\actualizacion`, que se vacía al abrirla.
+  - **Al desinstalar la aplicación:** se quita todo lo anterior, salvo la configuración, que se conserva si no pides borrarla. Con la portable, cierra la aplicación, ejecuta `.\pdf-editable-app.exe --desinstalar` desde una terminal en su carpeta (con `--con-configuracion` detrás, borra también la configuración) y borra la carpeta.
 
 > ⚠️ **Aviso**
 >
@@ -101,7 +102,7 @@ Un PDF puede venir manipulado para atacar al programa que lo abre. Por eso, tant
 
 ## 🛠️ Desarrollo
 
-En Windows, desde [Git Bash](https://github.com/git-for-windows/git), con [Rust](https://github.com/rust-lang/rust) 1.100.1 y [Python 3](https://github.com/python/cpython) (para el control de privacidad):
+En Windows, desde [Git Bash](https://github.com/git-for-windows/git), con [Rust](https://github.com/rust-lang/rust) 1.100.1 y [Python 3](https://github.com/python/cpython) (para el control de privacidad y las licencias):
 
 ```bash
 git clone https://github.com/danimagan/pdf-editable && cd pdf-editable
@@ -109,6 +110,17 @@ git config core.hooksPath herramientas/git-hooks   # control de privacidad en ca
 herramientas/recursos.sh win-x64                   # descarga PDFium y comprueba su SHA-256
 cargo test --workspace
 ```
+
+Para crear el instalador y el `.zip` portable en `dist/` hace falta también [Inno Setup](https://github.com/jrsoftware/issrc) 6:
+
+```bash
+cargo build --locked --release -p pdf-editable-app -p pdf-editable
+python -I herramientas/licencias.py                # reúne las licencias de terceros, que van en los dos
+powershell -ExecutionPolicy Bypass -File packaging/windows/empaquetar.ps1
+```
+
+- **Instalador:** para tu usuario, sin permisos de administrador. El icono en el escritorio y la orden `pdf-editable` en cualquier terminal son opcionales.
+- **Portable:** se descomprime y se abre. Avisa de las versiones nuevas, pero no se actualiza sola.
 
 ## 🪟 Abrir la ventana
 

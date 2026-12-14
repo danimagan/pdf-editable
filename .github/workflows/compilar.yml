@@ -1,0 +1,145 @@
+# Compila y empaqueta la app, prueba lo empaquetado en dos versiones de Windows y, con una etiqueta vX.Y.Z, publica la
+# Release con las sumas SHA-256, la atestación de procedencia y una firma minisign de cada archivo.
+#
+# A mano (Actions › Compilar › Run workflow): todo menos publicar. Los paquetes quedan como artefacto.
+#
+# Secrets: MINISIGN_SECRET_KEY, el contenido del archivo de la clave, y MINISIGN_PASSWORD.
+name: Compilar
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  RUST_VERSION: '1.100.1'
+  CARGO_TERM_COLOR: always
+
+jobs:
+  empaquetar:
+    runs-on: windows-2025
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+            recursos/.descargas
+          key: compilar-win-x64-${{ env.RUST_VERSION }}-${{ hashFiles('Cargo.lock', 'herramientas/recursos.sh') }}
+          restore-keys: compilar-win-x64-${{ env.RUST_VERSION }}-
+
+      - name: Rust ${{ env.RUST_VERSION }}
+        run: |
+          rustup toolchain install $env:RUST_VERSION --profile minimal
+          rustup default $env:RUST_VERSION
+
+      - name: PDFium
+        shell: bash
+        run: herramientas/recursos.sh win-x64
+
+      - name: Compilar
+        run: cargo build --locked --release -p pdf-editable-app -p pdf-editable
+
+      - name: Licencias de las bibliotecas
+        run: python -I herramientas/licencias.py
+
+      - name: Inno Setup
+        run: if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup --version 6.7.3 -y --no-progress }
+
+      - name: Empaquetar
+        run: packaging\windows\empaquetar.ps1
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: dist/pdf-editable-*-windows-x64-*
+          if-no-files-found: error
+
+  probar:
+    needs: empaquetar
+    strategy:
+      fail-fast: false
+      matrix:
+        # La base de Windows 10 y la de Windows 11
+        sistema: [windows-2022, windows-2025]
+    runs-on: ${{ matrix.sistema }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: windows
+          path: dist
+
+      - name: Instalar, convertir, actualizar, desinstalar y portable
+        shell: powershell
+        run: packaging\windows\probar.ps1 -Todo
+
+  publicar:
+    needs: probar
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write      # crear la Release
+      id-token: write      # atestación: identidad del workflow ante Sigstore
+      attestations: write  # atestación: guardarla en el repositorio
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v7
+        with:
+          name: windows
+          path: dist
+
+      - name: La etiqueta, los archivos y los cambios son de la misma versión
+        run: |
+          v="${GITHUB_REF_NAME#v}"
+          [ "$v" = "$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)" ] || { echo "La etiqueta no es la versión de Cargo.toml"; exit 1; }
+          ls -l "dist/pdf-editable-$v-windows-x64-instalador.exe" "dist/pdf-editable-$v-windows-x64-portable.zip"
+          awk -v v="$v" '$0 ~ "^## .*\\[" v "\\]" {s=1; next} /^## / {s=0} s' CHANGELOG.md > "$RUNNER_TEMP/notas.md"
+          grep -q '[^[:space:]]' "$RUNNER_TEMP/notas.md" || { echo "CHANGELOG.md no tiene los cambios de la $v"; exit 1; }
+
+      - name: Sumas SHA-256
+        working-directory: dist
+        run: sha256sum pdf-editable-* | tee SHA256SUMS.txt
+
+      - name: Firmas minisign, comprobadas con la clave pública que lleva la app
+        working-directory: dist
+        env:
+          MINISIGN_SECRET_KEY: ${{ secrets.MINISIGN_SECRET_KEY }}
+          MINISIGN_PASSWORD: ${{ secrets.MINISIGN_PASSWORD }}
+        run: |
+          publica="$(sed -n 's/^const CLAVE_PUBLICA: &str = "\(.*\)";/\1/p' ../crates/app/src/actualizador.rs)"
+          [ -n "$publica" ] || { echo "Falta la clave pública en actualizador.rs"; exit 1; }
+          sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends minisign
+          clave="$RUNNER_TEMP/minisign.key"
+          trap 'rm -f "$clave"' EXIT
+          ( umask 077 && printf '%s\n' "$MINISIGN_SECRET_KEY" > "$clave" )
+          # Desde su carpeta: el comentario firmado lleva «file:<nombre>», que la app exige
+          for f in pdf-editable-* SHA256SUMS.txt; do
+            printf '%s\n' "$MINISIGN_PASSWORD" | minisign -S -s "$clave" -m "$f" > /dev/null
+            minisign -V -m "$f" -P "$publica" -q
+            grep -q "file:$f" "$f.minisig" || { echo "Falta file:$f en el comentario firmado"; exit 1; }
+          done
+
+      - name: Atestación de procedencia
+        uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            dist/pdf-editable-*.exe
+            dist/pdf-editable-*.zip
+            dist/SHA256SUMS.txt
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --latest --title "PDF Editable ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notas.md"
