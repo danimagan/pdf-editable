@@ -111,10 +111,9 @@ impl Fuente {
         match lista(doc, d, b"Widths") {
             Some(anchos) => {
                 for (i, a) in anchos.iter().enumerate().take(256) {
-                    self.anchos.insert(primero + i as u32, numero(doc, a).unwrap_or(0.0) * escala);
+                    self.anchos.insert(primero.saturating_add(i as u32), numero(doc, a).unwrap_or(0.0) * escala);
                 }
             }
-            // Las 14 fuentes estándar pueden ir sin anchos: de momento no se toca su texto
             // Solo las 14 fuentes estándar pueden ir sin anchos
             None => match crate::estandar::anchos(&self.nombre) {
                 Some(ancho) => {
@@ -240,7 +239,7 @@ fn codificacion(doc: &Document, d: &Dictionary) -> Vec<Option<char>> {
                 if let Some(hueco) = v.get_mut(c) {
                     *hueco = crate::estandar::por_nombre(&String::from_utf8_lossy(n));
                 }
-                c += 1;
+                c = c.saturating_add(1);
             }
             otro => c = numero(doc, otro).unwrap_or(0.0) as usize,
         }

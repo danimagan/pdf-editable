@@ -1,5 +1,7 @@
 //! Pruebas con los documentos inventados de tests/corpus. Necesitan PDFium (herramientas/recursos.sh).
 
+mod lector;
+
 use lopdf::{Document, LoadOptions, Object};
 use nucleo::{Alineacion, Aspecto, Cambio, Catalogo, Editor, Error, Letra, Limite, Limites, Opciones, Pagina, analizar, cargar_pdfium, convertir};
 use std::collections::BTreeMap;
@@ -70,6 +72,14 @@ fn documentos_inventados() {
         let textos = textos_de_los_campos(&d);
         for t in dentro {
             assert!(textos.iter().any(|x| x == t), "{nombre}: falta «{t}»");
+        }
+        // Al volver a escribir lo mismo en Chrome, el texto se queda donde estaba. El final de la línea puede variar algo más:
+        // un campo no junta unas letras con otras como el original
+        let movidos = lector::reescribir(&pdfium, &c.pdf);
+        assert_eq!(movidos.len(), c.campos, "{nombre}");
+        for m in movidos {
+            let quieto = [m.izquierda, m.arriba, m.abajo].iter().all(|v| v.abs() <= 0.75) && m.derecha.abs() <= 1.0 + (m.zona[2] - m.zona[0]) * 0.005;
+            assert!(quieto, "{nombre}, página {}, {:.0?}: {:.2} {:.2} {:.2} {:.2}", m.pagina + 1, m.zona, m.izquierda, m.derecha, m.arriba, m.abajo);
         }
     }
 

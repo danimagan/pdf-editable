@@ -63,7 +63,7 @@ Al activarlo aparece **Al usar el menú contextual**, donde puedes elegir **Conv
 | PDF digitales | ⏳ En curso |
 | Tipografía | ⏳ En curso |
 | Aplicación con ventana: la conversión, el segundo plano, la configuración, el editor y el icono están programados, y la conversión, probada a mano; solo faltan las actualizaciones | ⏳ En curso |
-| Seguridad: los PDF ya se abren en un proceso aislado; faltan las pruebas con PDF deformados y la auditoría | ⏳ En curso |
+| Seguridad: los PDF ya se abren en un proceso aislado y las pruebas con PDF deformados están hechas; falta la auditoría | ⏳ En curso |
 | Publicación de la versión 1.0.0 | ⚪ Pendiente |
 | PDF escaneados | ⚪ Después de la 1.0.0 |
 

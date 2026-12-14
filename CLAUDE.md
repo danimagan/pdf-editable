@@ -61,12 +61,15 @@ cargo test --locked --workspace
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo run --release -p pdf-editable -- --pdfium recursos/linux-x64 --fuentes /usr/share/fonts <copia de tests/corpus>
 PDF_EDITABLE_PDFIUM=recursos/linux-x64 FUENTES=/usr/share/fonts cargo run --release -p nucleo --example medir -- <pdf>...
+CARGO_PROFILE_MEDIR_OVERFLOW_CHECKS=true CARGO_PROFILE_MEDIR_DEBUG_ASSERTIONS=true SEMILLA=2 DEFORMADOS=3000 cargo test --profile medir -p nucleo --test deformados   # tanda larga de PDF deformados
 python3 -I herramientas/control_privacidad.py indice   # también: historial, probar
 herramientas/crear-corpus.sh              # solo si cambia el corpus
 ```
 
 - **Fuentes:** en WSL hay que indicarlas, porque solo se buscan en las carpetas de Windows; sin ellas no sale ningún campo y la conversión da el error de «no tiene texto».
-- **`medir`:** solo imprime números (campos, fidelidad, letras fijas y su motivo, tiempo), nunca texto ni nombres.
+- **`medir`:** solo imprime números (campos, fidelidad, letras fijas y su motivo, tiempo), nunca texto ni nombres. También cuántos campos ha reescrito en cada documento y cuántos se mueven más de 1 punto al hacerlo.
+- **Reescribir los campos:** `crates/nucleo/tests/lector/mod.rs` hace con [PDFium](https://pdfium.googlesource.com/pdfium/) lo que quien edita en [Chrome](https://www.google.com/chrome/) (pulsa en cada campo, borra, vuelve a escribir lo mismo y sale) y mide cuánto se mueve el texto. Lo usan `medir` y `crates/nucleo/tests/corpus.rs`, que falla si se mueve más de lo permitido.
+- **PDF deformados:** `crates/nucleo/tests/deformados.rs` estropea los PDF inventados de muchas formas, siempre las mismas porque salen de una semilla (`SEMILLA=<n>` las cambia y `DEFORMADOS=<n>`, cuántos se prueban: 120 de fábrica), y falla si alguno cierra el programa o tarda más de 20 segundos. Las tandas largas, con `--profile medir` y las dos variables `CARGO_PROFILE_MEDIR_…` de la orden de arriba: sin ellas no se ven las sumas que se desbordan.
 - **Convertir:** siempre sobre una copia del corpus en una carpeta temporal, porque los `-editable.pdf` se crean junto al original.
 - **Errores esperados:** con el corpus entero, tienen que fallar el PDF protegido, el de 31 páginas y los dos escaneados.
 - **Terminal:** `crates/cli/tests/terminal.rs` prueba la orden entera sobre una copia del corpus.

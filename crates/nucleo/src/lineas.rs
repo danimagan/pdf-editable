@@ -70,7 +70,8 @@ impl Leidas {
         let mut v: Vec<&Leida> = Vec::new();
         for i in -1..=1 {
             for j in -1..=1 {
-                v.extend(self.0.get(&(x.floor() as i64 + i, y.floor() as i64 + j)).into_iter().flatten());
+                // Un PDF puede poner letras tan lejos que la suma no quepa
+                v.extend(self.0.get(&((x.floor() as i64).saturating_add(i), (y.floor() as i64).saturating_add(j))).into_iter().flatten());
             }
         }
         v.retain(|p| (p.0 - x).abs() < 0.2 && (p.1 - y).abs() < 0.2);

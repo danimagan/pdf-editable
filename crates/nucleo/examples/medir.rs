@@ -1,6 +1,9 @@
 //! Convierte los PDF que recibe y solo imprime números: «doc-01 clave=valor…». Los resultados quedan en la carpeta de
 //! la variable SALIDA_PRIVADA, como doc-01.pdf, para mirarlos a mano.
 
+#[path = "../tests/lector/mod.rs"]
+mod lector;
+
 use nucleo::{Catalogo, Limites, Opciones, cargar_pdfium, convertir};
 use std::path::PathBuf;
 use std::time::Instant;
@@ -36,6 +39,22 @@ fn main() {
                     c.paginas, c.campos, c.campos_misma_letra, c.campos_completados, c.fidelidad * 100.0, c.letras, c.letras_fijas, m.enlace, m.tipo3, m.sin_anchos, m.codificacion, m.oculto, m.aspecto, m.simbolos, m.otros,
                     c.quitado.firmas, c.quitado.activo as u8, c.quitado.adjuntos as u8, datos.len() / 1024, c.pdf.len() / 1024
                 );
+                // Cuánto se mueve el texto al reescribirlo en Chrome
+                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| lector::reescribir(&pdfium, &c.pdf)));
+                for m in r.iter().flatten().filter(|m| [m.izquierda, m.derecha, m.arriba, m.abajo].iter().any(|v| v.abs() > 1.0)) {
+                    let z = m.zona;
+                    println!("total movido=si doc={n} pag={} ancho={:.0} alto={:.0} izq={:.2} der={:.2} arriba={:.2} abajo={:.2}", m.pagina + 1, z[2] - z[0], z[3] - z[1], m.izquierda, m.derecha, m.arriba, m.abajo);
+                }
+                match r {
+                    Err(_) => println!("total reescribir=no doc={n}"),
+                    Ok(v) => {
+                        let mas = |f: fn(&lector::Movido) -> f64, x: f64| v.iter().filter(|m| f(m).abs() > x).count();
+                        println!(
+                            "total reescritos={} doc={n} izq={} der={} dermucho={} vertical={}",
+                            v.len(), mas(|m| m.izquierda, 1.0), mas(|m| m.derecha, 1.0), mas(|m| m.derecha, 5.0), mas(|m| m.arriba.abs().max(m.abajo.abs()), 1.0)
+                        );
+                    }
+                }
                 if let Some(s) = &salida {
                     let _ = std::fs::write(s.join(format!("doc-{n:02}.pdf")), c.pdf);
                 }
