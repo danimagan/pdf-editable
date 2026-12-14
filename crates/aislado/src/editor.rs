@@ -20,6 +20,11 @@ pub struct Imagen {
     pub pixeles: Vec<u8>,
 }
 
+/// Una medida de una página, que llega de un proceso del que no se fía.
+fn bien(v: f64) -> bool {
+    v.is_finite() && v.abs() < 1e6
+}
+
 impl Editor {
     pub fn abrir(taller: &Taller, datos: &[u8], clave: Option<&str>) -> Result<Editor, Error> {
         if !nucleo::es_pdf(datos) {
@@ -28,7 +33,6 @@ impl Editor {
         let mut proceso = Proceso::nuevo(taller)?;
         let (r, _) = proceso.pedir(&Orden::Abrir { clave: clave.map(str::to_string) }, datos, None, Some(ESPERA))?;
         let Respuesta::Abierto { paginas, campos, letras } = r else { return Err(Error::Detenido) };
-        let bien = |v: f64| v.is_finite() && v.abs() < 1e6;
         if paginas.is_empty() || !paginas.iter().all(|(a, b)| bien(*a) && bien(*b) && *a > 0.0 && *b > 0.0) {
             return Err(Error::PdfDanado);
         }
@@ -95,6 +99,17 @@ impl Editor {
     /// El texto de un campo se ve entero. También si no se sabe medir.
     pub fn cabe(&self, p: &Puesto, c: Option<&Cambio>) -> bool {
         !matches!(self.pedir(Orden::Cabe { id: p.id, cambio: c.cloned() }, None), Ok((Respuesta::Cabe(false), _)))
+    }
+
+    /// Copia un campo, con su cambio, en una página. Devuelve el número de la copia y el cambio con el que existe.
+    pub fn copiar(&mut self, id: u32, c: Option<&Cambio>, pagina: usize) -> Option<(u32, Cambio)> {
+        let Ok((Respuesta::Copia(Some((copia, cambio))), _)) = self.pedir(Orden::Copiar { id, cambio: c.cloned(), pagina }, None) else { return None };
+        if copia.pagina != pagina || !copia.nuevo || self.campo(copia.id).is_some() || !copia.zona.into_iter().chain(cambio.zona?).all(bien) {
+            return None;
+        }
+        let id = copia.id;
+        self.campos.push(copia);
+        Some((id, cambio))
     }
 
     /// Los caracteres de un texto que no tiene una tipografía.

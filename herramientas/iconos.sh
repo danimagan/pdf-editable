@@ -14,6 +14,8 @@ iconos=(
     "guardar_como|save_edit"
     "deshacer|arrow_undo"
     "rehacer|arrow_redo"
+    "copiar|copy"
+    "pegar|clipboard_paste"
     "borrar|delete"
     "acercar|zoom_in"
     "alejar|zoom_out"

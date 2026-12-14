@@ -16,7 +16,7 @@ path = "src/main.rs"
 [dependencies]
 nucleo = { path = "../nucleo" }
 aislado = { path = "../aislado" }
-slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "renderer-femtovg", "renderer-software", "backend-winit", "accessibility", "raw-window-handle-06", "unstable-winit-030"] }
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "renderer-femtovg", "renderer-software", "backend-winit", "accessibility", "raw-window-handle-06", "unstable-winit-030", "system-tray"] }
 # Diálogos del sistema para abrir y guardar
 rfd = "0.18"
 
@@ -29,3 +29,5 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 
 [build-dependencies]
 slint-build = "1.19"
+# Dibuja el icono del ejecutable a partir del SVG. Es la versión que ya usa Slint
+resvg = { version = "0.49", default-features = false }

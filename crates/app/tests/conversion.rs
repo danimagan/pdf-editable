@@ -1,6 +1,6 @@
 //! La ventana principal, de soltar los PDF al resumen, sin pantalla. Con `CAPTURAS=<carpeta>`, guarda además las imágenes.
 
-use pdf_editable_app::{Ajustes, Estado, Pantalla, Ventana, principal};
+use pdf_editable_app::{Ajustes, Estado, Pantalla, Ventana, instancia::Pedido, principal};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
 use slint::platform::{EventLoopProxy, Key, Platform, PointerEventButton, WindowAdapter, WindowEvent};
 use slint::{ComponentHandle, EventLoopError, LogicalPosition, Model, PhysicalSize, PlatformError, Rgb8Pixel, SharedPixelBuffer};
@@ -124,7 +124,7 @@ impl Prueba {
 fn de_soltarlos_al_resumen() {
     let raiz = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let carpeta = std::env::temp_dir().join(format!("pdf-editable-conversion-{}", std::process::id()));
-    let (pdfs, sub, config) = (carpeta.join("pdf"), carpeta.join("pdf/sub"), carpeta.join("config"));
+    let (pdfs, sub, config) = (carpeta.join("pdf"), carpeta.join("pdf").join("sub"), carpeta.join("config"));
     for d in [&sub, &config] {
         std::fs::create_dir_all(d).unwrap();
     }
@@ -336,6 +336,51 @@ fn de_soltarlos_al_resumen() {
     control.anadir(vec![tarde.clone()]);
     p.revisada(1);
     assert_eq!((p.v.get_pantalla(), p.v.get_cuantos_guardados()), (Pantalla::Lista, 10));
+    p.v.invoke_vaciar();
+    p.v.invoke_vaciar();
+
+    // Sin ventana, desde el menú contextual: se convierte solo. Lo que llega mientras tanto va detrás, en el mismo resumen
+    control.convertir_solo(vec![pdfs.join("nomina-es.pdf"), tarde.clone()]);
+    p.esperar("que empiece solo", |v| v.get_pantalla() == Pantalla::Convirtiendo);
+    control.convertir_solo(vec![sub.join("rebut-ca.pdf")]);
+    p.esperar("el resumen", |v| v.get_pantalla() == Pantalla::Resumen && v.get_archivos().row_count() == 3);
+    assert_eq!((p.v.get_convertidos(), p.v.get_esperan(), p.fila("protegida-3-es.pdf").1), (2, false, Estado::Protegido));
+    // Si no hay nada que convertir, se queda en la lista, donde se puede escribir la contraseña
+    control.convertir_solo(vec![tarde.clone()]);
+    p.revisada(1);
+    let empezado = Instant::now();
+    p.esperar("el reposo", |_| empezado.elapsed() > Duration::from_millis(1500));
+    assert_eq!((p.v.get_pantalla(), p.fila("protegida-3-es.pdf").1), (Pantalla::Lista, Estado::Protegido));
+    // Después, la ventana vuelve a esperar al botón
+    control.anadir(vec![pdfs.join("contrato-es.pdf")]);
+    p.revisada(2);
+    let empezado = Instant::now();
+    p.esperar("por si acaso", |_| empezado.elapsed() > Duration::from_millis(1500));
+    assert_eq!(p.v.get_pantalla(), Pantalla::Lista);
+    p.v.invoke_vaciar();
+
+    // Con la ventana cerrada y sin que nadie haya visto el resumen, lo de la tanda siguiente se suma
+    p.v.hide().unwrap();
+    control.convertir_solo(vec![tarde.clone()]);
+    p.revisada(1);
+    let empezado = Instant::now();
+    p.esperar("el reposo", |_| empezado.elapsed() > Duration::from_millis(1500));
+    control.convertir_solo(vec![pdfs.join("nomina-es.pdf")]);
+    p.esperar("el resumen de las dos", |v| v.get_pantalla() == Pantalla::Resumen);
+    assert_eq!((p.v.get_archivos().row_count(), p.v.get_convertidos(), p.fila("protegida-3-es.pdf").1), (2, 1, Estado::Protegido));
+    // Uno que ya estaba se vuelve a convertir, y no sale dos veces
+    control.convertir_solo(vec![pdfs.join("nomina-es.pdf")]);
+    p.esperar("que empiece otra vez", |v| v.get_pantalla() == Pantalla::Convirtiendo);
+    p.esperar("el resumen", |v| v.get_pantalla() == Pantalla::Resumen);
+    assert_eq!((p.v.get_archivos().row_count(), p.v.get_convertidos()), (2, 1));
+    // Al abrirlo, lo siguiente empieza otra lista
+    control.atender(Pedido { rutas: vec![], desde_menu: false });
+    p.v.hide().unwrap();
+    control.convertir_solo(vec![pdfs.join("contrato-es.pdf")]);
+    p.esperar("que empiece", |v| v.get_pantalla() == Pantalla::Convirtiendo);
+    p.esperar("el resumen", |v| v.get_pantalla() == Pantalla::Resumen);
+    assert_eq!((p.v.get_archivos().row_count(), p.v.get_convertidos()), (1, 1));
+    p.v.show().unwrap();
     p.v.invoke_vaciar();
     p.v.set_arrastrando(true);
     p.captura(0, "c16-arrastrando");

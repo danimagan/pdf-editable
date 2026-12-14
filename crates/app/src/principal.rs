@@ -1,8 +1,10 @@
 //! La ventana principal y las del editor que se abren desde ella.
 
 use crate::editor::{self, Control};
+use crate::instancia::{self, Pedido};
+use crate::sistema::Icono;
 use crate::trabajo::Trabajo;
-use crate::{Ajustes, Ventana, VentanaEditor, ajustes, instancia, integracion, sistema};
+use crate::{Ajustes, Ventana, VentanaEditor, ajustes, bandeja, integracion, sistema};
 use aislado::Taller;
 use nucleo::Error;
 use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
@@ -73,6 +75,7 @@ pub fn preparar(v: &Ventana, taller: Result<Taller, Error>) -> Principal {
     });
     conectar!(on_ver_guardados, |c| c.trabajo.ver_guardados());
     conectar!(on_ajustes_cambiados, |c| c.ajustes_cambiados());
+    p.trabajo.al_avanzar_solo(bandeja::paso);
     v.on_abrir_enlace(|e| {
         if e.starts_with("https://") {
             sistema::abrir(e.as_str().as_ref());
@@ -129,6 +132,7 @@ impl Principal {
         if v.show().is_err() {
             return;
         }
+        sistema::poner_icono(&v, Icono::Editor);
         delante(v.window());
         abrir_luego(&c, ruta);
         editores.push((v, c));
@@ -173,20 +177,52 @@ impl Principal {
         self.llegados.borrow_mut().extend(rutas);
         if primero && !self.llegados.borrow().is_empty() {
             let p = self.clone();
-            Timer::single_shot(ESPERA, move || p.anadir(p.llegados.take()));
+            Timer::single_shot(ESPERA, move || {
+                let rutas = p.llegados.take();
+                if bandeja::puesta() { p.convertir_solo(rutas) } else { p.anadir(rutas) }
+            });
         }
     }
 
-    /// Recibe los PDF de las que se abran después y, con ellos o sin ellos, se pone delante. Además, vuelve a apuntar el
+    /// Convierte unos PDF sin esperar a que se pulse el botón.
+    #[doc(hidden)]
+    pub fn convertir_solo(&self, rutas: Vec<PathBuf>) {
+        self.trabajo.convertir_solo(rutas);
+    }
+
+    /// Añade lo que se pide y se pone delante. Si viene del menú contextual, no hay ventana y así está en Configuración,
+    /// lo convierte con solo el icono junto al reloj.
+    pub fn atender(&self, pedido: Pedido) {
+        let v = self.ver();
+        let sin_ventana = pedido.desde_menu && v.get_ajustes().segundo_plano && !pedido.rutas.is_empty() && !v.window().is_visible();
+        let (p, q, t) = (self.clone(), self.clone(), self.trabajo.clone());
+        let visto = move || t.visto();
+        if !sin_ventana || !bandeja::poner(move || p.ensenar(), move || q.trabajo.cancelar_solo(), visto) {
+            self.ensenar();
+        }
+        self.juntar(pedido.rutas);
+    }
+
+    /// Enseña la ventana, delante. El icono junto al reloj ya no hace falta.
+    fn ensenar(&self) {
+        self.trabajo.visto();
+        let _ = self.ver().show();
+        sistema::poner_icono(&self.ver(), Icono::App);
+        delante(self.ver().window());
+        // Se puede haber pedido desde su propio menú: se quita cuando termine de atenderlo
+        if bandeja::puesta() {
+            let _ = slint::invoke_from_event_loop(bandeja::quitar);
+        }
+    }
+
+    /// Atiende a las que se abran después. Además, vuelve a apuntar el
     /// menú contextual a este ejecutable, por si ha cambiado de sitio.
     pub fn escuchar_a_otras(&self) {
         PRINCIPAL.set(Some(self.clone()));
-        instancia::escuchar(|rutas| {
+        instancia::escuchar(|pedido| {
             let _ = slint::invoke_from_event_loop(move || {
                 if let Some(p) = PRINCIPAL.with_borrow(Clone::clone) {
-                    let _ = p.ver().show();
-                    delante(p.ver().window());
-                    p.juntar(rutas);
+                    p.atender(pedido);
                 }
             });
         });
@@ -236,6 +272,8 @@ pub fn editor_suelto(ruta: Option<PathBuf>) -> Result<(), slint::PlatformError> 
     if let Some(r) = ruta {
         abrir_luego(&c, r);
     }
+    v.show()?;
+    sistema::poner_icono(&v, Icono::Editor);
     v.run()
 }
 

@@ -37,6 +37,7 @@ pub fn de_fabrica() -> Ajustes {
         tema: 0,
         tamano_texto: 0,
         menu_contextual: false,
+        segundo_plano: false,
     }
 }
 
@@ -69,6 +70,7 @@ fn leer(texto: &str) -> Ajustes {
             "tema" => numero(&mut a.tema, |n| (0..3).contains(&n)),
             "tamano_texto" => numero(&mut a.tamano_texto, |n| n == 0 || (80..=225).contains(&n)),
             "menu_contextual" => si_no(&mut a.menu_contextual),
+            "segundo_plano" => si_no(&mut a.segundo_plano),
             _ => {}
         }
     }
@@ -76,12 +78,12 @@ fn leer(texto: &str) -> Ajustes {
 }
 
 fn escribir(a: &Ajustes) -> String {
-    let &Ajustes { max_paginas, enlaces_editables, mantener_clave, si_existe, subcarpetas, abrir_carpeta, limpiar_al_guardar, tema, tamano_texto, menu_contextual } = a;
+    let &Ajustes { max_paginas, enlaces_editables, mantener_clave, si_existe, subcarpetas, abrir_carpeta, limpiar_al_guardar, tema, tamano_texto, menu_contextual, segundo_plano } = a;
     format!(
         "{CABECERA}max_paginas = {max_paginas}\nenlaces_editables = {enlaces_editables}\nmantener_clave = {mantener_clave}\n\
          si_existe = {si_existe}\nsubcarpetas = {subcarpetas}\nabrir_carpeta = {abrir_carpeta}\n\
          limpiar_al_guardar = {limpiar_al_guardar}\ntema = {tema}\ntamano_texto = {tamano_texto}\n\
-         menu_contextual = {menu_contextual}\n"
+         menu_contextual = {menu_contextual}\nsegundo_plano = {segundo_plano}\n"
     )
 }
 
@@ -115,6 +117,7 @@ mod tests {
             tema: 2,
             tamano_texto: 135,
             menu_contextual: true,
+            segundo_plano: true,
         };
         assert_eq!(leer(&escribir(&a)), a);
         assert_eq!(leer(&escribir(&de_fabrica())), de_fabrica());

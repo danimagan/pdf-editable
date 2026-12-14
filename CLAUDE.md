@@ -8,7 +8,7 @@ App para Windows 10 y 11 (64 bits), en [Rust](https://github.com/rust-lang/rust)
 | `crates/aislado` | Abre cada PDF en otro proceso sin permisos: el mismo ejecutable, que se lanza a sí mismo con `--aislado` |
 | `crates/cli` | Ejecutable de terminal `pdf-editable` |
 | `crates/app` | La app con ventanas, `pdf-editable-app`, con [Slint](https://github.com/slint-ui/slint): la principal, que convierte, y la del editor de campos |
-| `ui` | `app.slint` (ventana principal), `pantallas/` (las suyas), `editor.slint`, `tipos.slint` (lo que comparten las pantallas), `estilo.slint` e iconos |
+| `ui` | `app.slint` (ventana principal), `pantallas/` (las suyas), `editor.slint`, `tipos.slint` (lo que comparten las pantallas), `estilo.slint`, `bandeja.slint` (el icono junto al reloj), `iconos/` (los de los botones) e `icono/` (el de la app, `pdf-editable.svg`, y el de las ventanas del editor, `editor.svg`; para tamaños pequeños, `pdf-editable-pequeno.svg`, que es también el de junto al reloj, y `editor-pequeno.svg`) |
 | `tests/corpus` | PDF inventados y su `SHA256SUMS`, los únicos que admite el control de privacidad |
 | `herramientas` | Recursos, corpus, control de privacidad y hooks de git |
 
@@ -26,7 +26,7 @@ App para Windows 10 y 11 (64 bits), en [Rust](https://github.com/rust-lang/rust)
 | `tipografia.rs` | Busca la fuente con la que se escribe al editar: la misma o la de ancho más parecido |
 | `completar.rs` | Completa la fuente recortada del PDF: sus propias letras y, las que falten, de la más parecida. También imita negrita y cursiva, y mete el subrayado dentro de las letras |
 | `escribir.rs` | Crea los campos de formulario |
-| `ajustar.rs` | Motor del editor de campos: moverlos, estirarlos, borrarlos y cambiar su aspecto en un PDF ya convertido |
+| `ajustar.rs` | Motor del editor de campos: moverlos, estirarlos, copiarlos, borrarlos y cambiar su aspecto en un PDF ya convertido |
 | `aspecto.rs` | Texto, tipografía, tamaño, espaciado, alineación y colores de un campo: cómo se leen y cómo se vuelven a escribir |
 
 | Módulo de `crates/aislado/src` | Qué hace |
@@ -41,12 +41,13 @@ App para Windows 10 y 11 (64 bits), en [Rust](https://github.com/rust-lang/rust)
 
 | Módulo de `crates/app/src` | Qué hace |
 |---|---|
-| `main.rs` | Los argumentos: `[<pdf \| carpeta>...]` añade a la lista; `--editar [<pdf>]` abre solo el editor |
+| `main.rs` | Los argumentos: `[<pdf \| carpeta>...]` añade a la lista; `--menu <pdf \| carpeta>...`, lo mismo desde el menú contextual, en segundo plano si así está en Configuración; `--editar [<pdf>]` abre solo el editor |
 | `principal.rs` | La ventana principal, lo que se suelta en ella, lo que le pasan las otras y las ventanas del editor que abre |
 | `instancia.rs` | Una sola ventana: las que se abren después le pasan sus PDF y se cierran |
-| `trabajo.rs` | La lista: revisa los PDF, los convierte en otro hilo y escribe lo que dice cada fila |
+| `trabajo.rs` | La lista: revisa los PDF, los convierte en otro hilo y escribe lo que dice cada fila. En segundo plano convierte solo, sin esperar al botón |
+| `bandeja.rs` | El segundo plano: el icono junto al reloj, que al terminar se queda hasta que se abre el resumen o se cierra, y el aviso de Windows |
 | `ajustes.rs` | La configuración, en `%APPDATA%\PDF Editable\config.toml` |
-| `sistema.rs` | Lo que se pide a Windows: abrir archivos y carpetas, y el tamaño del texto |
+| `sistema.rs` | Lo que se pide a Windows: abrir archivos y carpetas, el tamaño del texto y el icono de las ventanas |
 | `integracion.rs` | El menú contextual «Hacer PDF editable», en el registro del usuario |
 | `editor.rs` | La ventana del editor de campos |
 
@@ -71,6 +72,7 @@ herramientas/crear-corpus.sh              # solo si cambia el corpus
 - **Terminal:** `crates/cli/tests/terminal.rs` prueba la orden entera sobre una copia del corpus.
 - **Ventanas:** `crates/app/tests/conversion.rs` recorre la principal, sin pantalla, y `crates/app/tests/ventana.rs`, el editor. Con `CAPTURAS=<carpeta>` guardan imágenes.
 - **Ventana única y menú contextual:** `crates/app/tests/instancia.rs` prueba que la segunda ventana le pasa sus PDF a la primera. La prueba del registro está en `crates/app/src/integracion.rs`: solo se ejecuta en Windows y usa otra rama, para no tocar el menú de verdad.
+- **Iconos de la app y del editor:** solo se guardan en SVG, porque el control de privacidad no admite binarios. Al compilar para Windows, `crates/app/build.rs` los dibuja en todos los tamaños con [resvg](https://github.com/linebender/resvg), dependencia solo de compilación, y los mete en el ejecutable: el 1 es el de la app y el 2, el del editor. `sistema.rs` los pone en el título de sus ventanas.
 - **Aislamiento:** `crates/aislado/tests/aislamiento.rs` intenta leer, escribir, conectarse… desde dentro. Solo comprueba algo en Windows; en WSL pasa sin hacer nada. Para probarlo desde WSL, se compila con [cargo-xwin](https://github.com/rust-cross/cargo-xwin) y se ejecuta el `.exe` en una carpeta de `C:`, con `PDF_EDITABLE_PDFIUM` apuntando a la carpeta de `pdfium.dll`:
 
 ```bash

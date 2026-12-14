@@ -127,7 +127,9 @@ fn documentos_inventados() {
     let c = convertir(&pdfium, &catalogo, &con_otra_detras(&pdfium, &leer("nomina-es.pdf"), &leer("rebut-escanejat-ca.pdf")), &op).unwrap();
     assert!((c.paginas, c.escaneadas) == (2, 1) && c.campos > 40 && c.fidelidad > 0.98);
 
-    editor(&pdfium, &pasar("nomina-es.pdf", &op).unwrap());
+    let nomina = pasar("nomina-es.pdf", &op).unwrap();
+    editor(&pdfium, &nomina);
+    copiar(&pdfium, &nomina.pdf);
     aspectos(&pdfium, &catalogo, &pasar("contrato-es.pdf", &op).unwrap().pdf);
 
     // Con contraseña, el editor la pide, la comprueba y la mantiene
@@ -220,6 +222,69 @@ fn editor(pdfium: &nucleo::Pdfium, c: &nucleo::Convertido) {
     let d = Document::load_mem(&pdf).unwrap();
     let form = d.get_dictionary(d.catalog().unwrap().get(b"AcroForm").unwrap().as_reference().unwrap()).unwrap();
     assert_eq!(form.get(b"Fields").unwrap().as_array().unwrap().len(), f.campos.len());
+}
+
+/// Copiar campos en la misma página y en otra girada: se ven igual, y cada copia es un campo aparte.
+fn copiar(pdfium: &nucleo::Pdfium, pdf: &[u8]) {
+    // Detrás, una página vacía y girada
+    let mut d = Document::load_mem(pdf).unwrap();
+    let paginas = d.catalog().unwrap().get(b"Pages").unwrap().as_reference().unwrap();
+    let hoja = d.add_object(lopdf::dictionary! { "Type" => "Page", "Parent" => paginas, "MediaBox" => vec![0.into(), 0.into(), 595.into(), 842.into()], "Rotate" => 90 });
+    let p = d.get_dictionary_mut(paginas).unwrap();
+    p.get_mut(b"Kids").unwrap().as_array_mut().unwrap().push(hoja.into());
+    p.set("Count", 2);
+    let mut dos = Vec::new();
+    d.save_to(&mut dos).unwrap();
+
+    let mut e = Editor::abrir(&dos, None).unwrap();
+    let cuantos = e.campos.len();
+    let buscar = |e: &Editor, t: &str| e.campos.iter().find(|p| p.aspecto.texto == t).unwrap_or_else(|| panic!("falta «{t}»")).clone();
+    let tinta = |im: &image::RgbImage, z: [f64; 4]| {
+        let z = z.map(|v| (v * 2.0) as u32);
+        (z[1]..z[3]).flat_map(|y| (z[0]..z[2]).map(move |x| (x, y))).map(|(x, y)| 255 - im.get_pixel(x, y)[1] as usize).sum::<usize>()
+    };
+    let normal = buscar(&e, "Persona Inventada Ejemplo");
+    let entera = tinta(&e.dibujar(pdfium, &BTreeMap::new(), 0, 2.0).unwrap(), normal.zona);
+
+    // Sin su cambio, la copia no está
+    let (copia, cambio) = e.copiar(normal.id, None, 0).unwrap();
+    assert!(copia.nuevo && copia.id != normal.id && e.campos.len() == cuantos + 1);
+    assert_eq!(Editor::abrir(&e.guardar(&BTreeMap::new(), false).unwrap(), None).unwrap().campos.len(), cuantos);
+
+    // En la misma página, en otro sitio: se ven las dos, y el original no cambia aunque se borre la copia o al revés
+    let (w, h) = (normal.zona[2] - normal.zona[0], normal.zona[3] - normal.zona[1]);
+    let destino = [60.0, 560.0, 60.0 + w, 560.0 + h];
+    let mut cambios = BTreeMap::from([(copia.id, Cambio { zona: Some(destino), ..cambio })]);
+    let im = e.dibujar(pdfium, &cambios, 0, 2.0).unwrap();
+    for z in [normal.zona, destino] {
+        assert!(tinta(&im, z).abs_diff(entera) * 20 < entera, "{} de {entera}", tinta(&im, z));
+    }
+    cambios.insert(normal.id, Cambio::borrar());
+    let im = e.dibujar(pdfium, &cambios, 0, 2.0).unwrap();
+    assert!(tinta(&im, normal.zona) * 20 < entera && tinta(&im, destino).abs_diff(entera) * 20 < entera);
+    cambios.remove(&normal.id);
+
+    // Una copia de la copia, con otro texto, en la página girada: se ve derecha
+    let otro = Aspecto { texto: "Copia inventada".into(), ..copia.aspecto.clone() };
+    let con_texto = e.a_aspecto(copia.id, cambios.get(&copia.id), otro).unwrap();
+    let (girada, cambio) = e.copiar(copia.id, Some(&con_texto), 1).unwrap();
+    assert_eq!((girada.pagina, cambio.zona), (1, con_texto.zona));
+    cambios.insert(girada.id, cambio);
+    let im = e.dibujar(pdfium, &cambios, 1, 2.0).unwrap();
+    assert!(im.width() > im.height() && tinta(&im, destino) > 1000 && tinta(&im, destino) == tinta(&im, [0.0, 0.0, 842.0, 595.0]));
+
+    // Guardado y abierto otra vez: son campos como los demás, con su nombre
+    let pdf = e.guardar(&cambios, false).unwrap();
+    let f = Editor::abrir(&pdf, None).unwrap();
+    assert_eq!(f.campos.len(), cuantos + 2);
+    let (a, b) = (f.campo(copia.id).unwrap(), f.campo(girada.id).unwrap());
+    assert!(!a.nuevo && (a.aspecto.texto.as_str(), a.pagina) == ("Persona Inventada Ejemplo", 0) && (b.aspecto.texto.as_str(), b.pagina) == ("Copia inventada", 1));
+    assert!(a.zona.iter().chain(&b.zona).zip(destino.iter().chain(&destino)).all(|(a, b)| (a - b).abs() < 0.01), "{:?} {:?}", a.zona, b.zona);
+    let d = Document::load_mem(&pdf).unwrap();
+    let campos = d.get_dictionary(d.catalog().unwrap().get(b"AcroForm").unwrap().as_reference().unwrap()).unwrap().get(b"Fields").unwrap().as_array().unwrap().clone();
+    let nombres: std::collections::BTreeSet<Vec<u8>> = campos.iter().map(|o| d.get_dictionary(o.as_reference().unwrap()).unwrap().get(b"T").unwrap().as_str().unwrap().to_vec()).collect();
+    assert_eq!((campos.len(), nombres.len()), (cuantos + 2, cuantos + 2));
+    assert!(e.copiar(normal.id, None, 2).is_none() && e.copiar(999_999, None, 0).is_none());
 }
 
 /// Tipografía, tamaño, separación, alineación y texto: se comprueba dónde cae la tinta de la línea cambiada.

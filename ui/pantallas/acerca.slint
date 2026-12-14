@@ -36,10 +36,15 @@ export component PantallaAcerca {
                 padding_right: Estilo.margen;
                 padding_bottom: 24px;
                 spacing: 16px;
-                VerticalLayout {
-                    spacing: 2px;
-                    Text { text: "PDF Editable"; font_size: Estilo.letra_subtitulo; font_weight: 600; color: Estilo.texto; }
-                    Text { text: "Versión " + root.version + " · Licencia MIT"; font_size: Estilo.letra_secundaria; color: Estilo.texto_secundario; }
+                HorizontalLayout {
+                    spacing: 16px;
+                    Image { cross_axis_self_alignment: center; width: 48px; source: @image-url("../icono/pdf-editable.svg"); }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 2px;
+                        Text { text: "PDF Editable"; font_size: Estilo.letra_subtitulo; font_weight: 600; color: Estilo.texto; }
+                        Text { text: "Versión " + root.version + " · Licencia MIT"; font_size: Estilo.letra_secundaria; color: Estilo.texto_secundario; }
+                    }
                 }
                 Text {
                     text: "Convierte PDF en otros iguales con el texto editable. Lo hace en tu equipo, sin conexión: los documentos no salen nunca de él. Cada PDF se abre en un proceso aislado, sin permisos.";

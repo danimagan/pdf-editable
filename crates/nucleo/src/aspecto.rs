@@ -483,11 +483,16 @@ pub fn poner_fuentes(doc: &mut Document, fuentes: Dictionary) -> Option<()> {
     let form = doc.catalog().ok()?.get(b"AcroForm").ok()?.clone();
     let mut dr = diccionario(doc, &form)?.get(b"DR").ok().and_then(|o| diccionario(doc, o)).cloned().unwrap_or_default();
     dr.set("Font", fuentes);
-    match form {
-        Object::Reference(id) => doc.get_dictionary_mut(id).ok()?.set("DR", dr),
-        _ => doc.catalog_mut().ok()?.get_mut(b"AcroForm").ok()?.as_dict_mut().ok()?.set("DR", dr),
-    }
+    formulario(doc)?.set("DR", dr);
     Some(())
+}
+
+/// El formulario del documento, que puede ser un objeto aparte o estar dentro del catálogo.
+pub fn formulario(doc: &mut Document) -> Option<&mut Dictionary> {
+    match doc.catalog().ok()?.get(b"AcroForm").ok()?.as_reference() {
+        Ok(id) => doc.get_dictionary_mut(id).ok(),
+        _ => doc.catalog_mut().ok()?.get_mut(b"AcroForm").ok()?.as_dict_mut().ok(),
+    }
 }
 
 /// El recurso de fuente que usa un campo.

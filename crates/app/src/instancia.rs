@@ -28,6 +28,14 @@ const MAXIMO: u64 = 4 << 20;
 static PUERTO: OnceLock<u16> = OnceLock::new();
 static CERRANDO: AtomicBool = AtomicBool::new(false);
 
+/// Lo que se le pide a la ventana.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Pedido {
+    pub rutas: Vec<PathBuf>,
+    /// Viene del menú contextual: según la configuración, se convierte sin ventana.
+    pub desde_menu: bool,
+}
+
 /// Mientras vive, esta es la ventana de la app.
 pub struct Principal(#[allow(dead_code)] File);
 
@@ -40,8 +48,8 @@ fn clave_nueva() -> String {
     (0..2).map(|i| { let mut h = RandomState::new().build_hasher(); h.write_u64(i); format!("{:016x}", h.finish()) }).collect()
 }
 
-/// `None` si ya hay otra ventana y se ha quedado con las rutas: esta tiene que cerrarse. Si no se puede saber, se abre.
-pub fn arrancar(rutas: &[PathBuf]) -> Option<Option<Principal>> {
+/// `None` si ya hay otra ventana y se ha quedado con el pedido: esta tiene que cerrarse. Si no se puede saber, se abre.
+pub fn arrancar(pedido: &Pedido) -> Option<Option<Principal>> {
     let Some(bloqueo) = ajustes::carpeta().and_then(|c| {
         std::fs::create_dir_all(&c).ok()?;
         File::options().read(true).write(true).create(true).truncate(false).open(c.join("instancia.bloqueo")).ok()
@@ -55,22 +63,23 @@ pub fn arrancar(rutas: &[PathBuf]) -> Option<Option<Principal>> {
             Err(TryLockError::WouldBlock) if empezado.elapsed() < ESPERA => {}
             Err(_) => return Some(None),
         }
-        if pasar(rutas).is_some() {
+        if pasar(pedido).is_some() {
             return None;
         }
         std::thread::sleep(Duration::from_millis(50));
     }
 }
 
-/// Le da las rutas a la ventana abierta, si contesta.
-fn pasar(rutas: &[PathBuf]) -> Option<()> {
+/// Le da el pedido a la ventana abierta, si contesta: la clave, si es del menú y las rutas, separados con ceros.
+fn pasar(pedido: &Pedido) -> Option<()> {
     let apuntado = std::fs::read_to_string(archivo()?).ok()?;
     let (puerto, clave) = apuntado.trim().split_once(' ')?;
     let mut c = TcpStream::connect_timeout(&(Ipv4Addr::LOCALHOST, puerto.parse().ok()?).into(), PLAZO).ok()?;
     c.set_read_timeout(Some(PLAZO)).ok()?;
     c.set_write_timeout(Some(PLAZO)).ok()?;
     let mut mensaje = clave.as_bytes().to_vec();
-    for r in rutas {
+    mensaje.extend(if pedido.desde_menu { b"\0menu" } else { b"\0    " });
+    for r in &pedido.rutas {
         mensaje.push(0);
         mensaje.extend(r.as_os_str().as_encoded_bytes());
     }
@@ -83,7 +92,7 @@ fn pasar(rutas: &[PathBuf]) -> Option<()> {
 }
 
 /// Esta es la ventana abierta: avisa, desde otro hilo, de lo que le pasen. Sin rutas, solo se ha vuelto a abrir la app.
-pub fn escuchar(al_recibir: impl Fn(Vec<PathBuf>) + Send + 'static) {
+pub fn escuchar(al_recibir: impl Fn(Pedido) + Send + 'static) {
     let Ok(escucha) = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)) else { return };
     let (Some(ruta), Ok(direccion)) = (archivo(), escucha.local_addr()) else { return };
     let clave = clave_nueva();
@@ -97,14 +106,14 @@ pub fn escuchar(al_recibir: impl Fn(Vec<PathBuf>) + Send + 'static) {
             if CERRANDO.load(Ordering::SeqCst) {
                 continue;
             }
-            if let Some(rutas) = leer(c, &clave) {
-                al_recibir(rutas);
+            if let Some(p) = leer(c, &clave) {
+                al_recibir(p);
             }
         }
     });
 }
 
-fn leer(mut c: TcpStream, clave: &str) -> Option<Vec<PathBuf>> {
+fn leer(mut c: TcpStream, clave: &str) -> Option<Pedido> {
     c.set_read_timeout(Some(PLAZO)).ok()?;
     let mut datos = Vec::new();
     (&mut c).take(MAXIMO).read_to_end(&mut datos).ok()?;
@@ -114,9 +123,10 @@ fn leer(mut c: TcpStream, clave: &str) -> Option<Vec<PathBuf>> {
     if suya.len() != clave.len() || suya.iter().zip(clave.as_bytes()).fold(0, |d, (a, b)| d | (a ^ b)) != 0 {
         return None;
     }
+    let desde_menu = partes.next()? == b"menu";
     let rutas = partes.filter_map(|p| std::str::from_utf8(p).ok()).map(|p| PathBuf::from(OsStr::new(p))).collect();
     c.write_all(b"ok").ok()?;
-    Some(rutas)
+    Some(Pedido { rutas, desde_menu })
 }
 
 /// Al salir, antes de soltar el bloqueo: deja de atender y borra lo apuntado, si sigue siendo lo suyo.

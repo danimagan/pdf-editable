@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- Icono de PDF Editable, de 32 px en adelante -->
+  <defs><linearGradient id="f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4F46E5"/><stop offset="1" stop-color="#3730A3"/></linearGradient></defs>
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="url(#f)"/>
+  <path d="M66 44 H148 L188 84 V204 a10 10 0 0 1 -10 10 H66 a10 10 0 0 1 -10 -10 V54 a10 10 0 0 1 10 -10 Z" fill="#F8FAFC"/>
+  <path d="M148 44 L188 84 H158 a10 10 0 0 1 -10 -10 Z" fill="#CBD5E1"/>
+  <path d="M80 108 H150 M80 136 H124" stroke="#94A3B8" stroke-width="11" stroke-linecap="round"/>
+  <g transform="translate(96 204) rotate(-45) scale(1)">
+    <path d="M0 0 L26 -19 H128 a12 12 0 0 1 12 12 V7 a12 12 0 0 1 -12 12 H26 Z" fill="#3730A3" stroke="#3730A3" stroke-width="16" stroke-linejoin="round"/>
+    <path d="M0 0 L26 -19 V19 Z" fill="#FDE7C7"/>
+    <path d="M0 0 L10 -7.3 V7.3 Z" fill="#1E293B"/>
+    <rect x="26" y="-19" width="86" height="38" fill="#FBBF24"/>
+    <rect x="26" y="-6" width="86" height="12" fill="#F59E0B"/>
+    <path d="M112 -19 H128 a12 12 0 0 1 12 12 V7 a12 12 0 0 1 -12 12 H112 Z" fill="#FB7185"/>
+  </g>
+</svg>

@@ -34,6 +34,38 @@ pub fn tamano_texto() -> i32 {
     if r == 0 { dato.clamp(100, 225) as i32 } else { 100 }
 }
 
+/// Los iconos del ejecutable, con el número que les da `build.rs`.
+#[derive(Clone, Copy)]
+pub enum Icono {
+    App = 1,
+    Editor = 2,
+}
+
+/// Pone el icono en el título de una ventana que se acaba de enseñar y en la barra de tareas, con el tamaño que pide cada
+/// pantalla. Windows tarda un momento en crear la ventana: se espera sin parar nada.
+#[cfg(windows)]
+pub fn poner_icono<V: slint::ComponentHandle + 'static>(v: &V, icono: Icono) {
+    use slint::winit_030::WinitWindowAccessor;
+    use slint::winit_030::winit::{dpi::PhysicalSize, platform::windows::{IconExtWindows, WindowExtWindows}, window::Icon};
+    let v = v.clone_strong();
+    let _ = slint::spawn_local(async move {
+        if v.window().winit_window().await.is_err() {
+            return;
+        }
+        v.window().with_winit_window(|w| {
+            let a = |puntos: f64| {
+                let lado = (puntos * w.scale_factor()).round() as u32;
+                Icon::from_resource(icono as u16, Some(PhysicalSize::new(lado, lado))).ok()
+            };
+            w.set_window_icon(a(16.0));
+            w.set_taskbar_icon(a(32.0));
+        });
+    });
+}
+
+#[cfg(not(windows))]
+pub fn poner_icono<V>(_: &V, _: Icono) {}
+
 /// Windows solo deja ponerse delante al programa que se acaba de abrir: este le cede el turno a la ventana que ya hay.
 #[cfg(windows)]
 pub fn dejar_ponerse_delante() {

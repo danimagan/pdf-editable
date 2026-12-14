@@ -1,13 +1,13 @@
 //! «PDF Editable» en Windows.
 //!
-//! Uso: `pdf-editable-app [<pdf | carpeta>...]`, para añadirlos a la lista, o `pdf-editable-app --editar [<pdf>]`, para
+//! Uso: `pdf-editable-app [--menu] [<pdf | carpeta>...]`, para añadirlos a la lista (`--menu`, si los manda el menú
+//! contextual), o `pdf-editable-app --editar [<pdf>]`, para
 //! abrir solo el editor. Si la app ya está abierta, los PDF van a su ventana.
 
 // Sin ventana de consola detrás de la app (en la compilación de depuración se deja, para ver los avisos)
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
 use pdf_editable_app::{Ventana, instancia, principal};
-use slint::ComponentHandle;
 
 fn main() -> Result<(), slint::PlatformError> {
     aislado::si_soy_el_aislado();
@@ -15,16 +15,18 @@ fn main() -> Result<(), slint::PlatformError> {
     if args.next_if(|a| a == "--editar").is_some() {
         return principal::editor_suelto(args.next().map(Into::into));
     }
+    let desde_menu = args.next_if(|a| a == "--menu").is_some();
     // Enteras: la ventana que las reciba puede tener otra carpeta de trabajo
     let rutas: Vec<_> = args.map(|a| std::path::absolute(&a).unwrap_or_else(|_| a.into())).collect();
-    let Some(bloqueo) = instancia::arrancar(&rutas) else { return Ok(()) };
+    let pedido = instancia::Pedido { rutas, desde_menu };
+    let Some(bloqueo) = instancia::arrancar(&pedido) else { return Ok(()) };
     let v = Ventana::new()?;
     let p = principal::preparar(&v, aislado::Taller::nuevo(None));
     p.escuchar_a_windows();
     p.escuchar_a_otras();
-    p.anadir(rutas);
-    // Sigue mientras quede alguna ventana, aunque sea la de un editor
-    let fin = v.run();
+    p.atender(pedido);
+    // Sigue mientras quede alguna ventana, aunque sea la de un editor, o el icono junto al reloj
+    let fin = slint::run_event_loop();
     instancia::olvidar();
     drop(bloqueo);
     fin

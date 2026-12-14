@@ -1,4 +1,4 @@
-//! El editor de campos: moverlos, cambiarlos de tamaño, borrarlos y cambiar su texto y su aspecto en un PDF ya convertido,
+//! El editor de campos: moverlos, cambiarlos de tamaño, copiarlos, borrarlos y cambiar su texto y su aspecto en un PDF ya convertido,
 //! aunque se haya editado y guardado después con otro programa.
 //!
 //! Las zonas van en puntos y como se ve la página: desde la esquina de arriba a la izquierda, ya girada y recortada.
@@ -22,6 +22,8 @@ pub struct Puesto {
     pub pagina: usize,
     pub zona: Caja,
     pub aspecto: Aspecto,
+    /// Es una copia hecha en el editor: solo está en el PDF si hay un cambio para ella. Así se deshace como los demás.
+    pub nuevo: bool,
     /// Lo que el campo sigue más allá de `zona`, en puntos. Los justificados se enseñan al ancho de su párrafo, pero en el
     /// PDF llegan más lejos, para poder alargarlos en otro lector.
     holgura: f64,
@@ -127,7 +129,7 @@ impl Editor {
                 let largo = if giro % 180 == 90 { zona[3] - zona[1] } else { zona[2] - zona[0] };
                 let holgura = aspecto.justificado_a.map_or(0.0, |j| (largo - j - 2.0 * MARGEN).max(0.0));
                 alargar(&mut zona, giro, -holgura);
-                campos.push(Puesto { id: id.0, pagina, zona: h.a_la_vista(&zona), aspecto, holgura, giro });
+                campos.push(Puesto { id: id.0, pagina, zona: h.a_la_vista(&zona), aspecto, nuevo: false, holgura, giro });
             }
         }
         Ok(Editor { doc, clave: clave.filter(|c| !c.is_empty()).map(str::to_string), hojas, letras, campos })
@@ -200,6 +202,42 @@ impl Editor {
 
     pub fn campo(&self, id: u32) -> Option<&Puesto> {
         self.campos.iter().find(|p| p.id == id)
+    }
+
+    /// Copia un campo, con su cambio, en una página: en el mismo sitio y con el mismo aspecto. Devuelve la copia y el cambio
+    /// con el que existe. `None` si la página está girada de otra forma y no se conoce la tipografía.
+    pub fn copiar(&mut self, id: u32, c: Option<&Cambio>, pagina: usize) -> Option<(Puesto, Cambio)> {
+        let p = self.campo(id)?.clone();
+        let h = self.hojas.get(pagina)?;
+        let mut cambio = Cambio { borrado: false, zona: Some(c.and_then(|c| c.zona).unwrap_or(p.zona)), aspecto: c.and_then(|c| c.aspecto.clone()) };
+        let mut campo = self.doc.get_dictionary((id, self.generacion(id)?)).ok()?.clone();
+        // Que se siga viendo derecho
+        let giro = (p.giro + h.giro - self.hojas[p.pagina].giro).rem_euclid(360);
+        if giro != p.giro {
+            let a = self.aspecto(&p, c);
+            self.letra(&a.letra)?;
+            cambio.aspecto = Some(a.clone());
+            let mut mk = campo.get(b"MK").ok().and_then(|o| codigos::diccionario(&self.doc, o)).cloned().unwrap_or_default();
+            mk.set("R", giro);
+            campo.set("MK", mk);
+        }
+        // Dos campos con el mismo nombre serían el mismo: al escribir en uno, cambiaría el otro
+        let nombres: HashSet<String> = self.campos.iter().filter_map(|p| Some(texto(self.doc.get_dictionary((p.id, self.generacion(p.id)?)).ok()?.get(b"T").ok()?.as_str().ok()?))).collect();
+        let nombre = (1..).map(|i| format!("pe_{}_c{i}", pagina + 1)).find(|n| !nombres.contains(n))?;
+        campo.set("T", Object::string_literal(nombre));
+        campo.set("P", h.id);
+        campo.set("FT", "Tx");
+        for k in ["Parent", "StructParent", "NM"] {
+            campo.remove(k.as_bytes());
+        }
+        // El dibujo, aparte: cada uno cambia el suyo
+        let dibujo = campo.get(b"AP").ok().and_then(|o| codigos::diccionario(&self.doc, o)).and_then(|d| d.get(b"N").ok()?.as_reference().ok());
+        if let Some(s) = dibujo.and_then(|i| self.doc.get_object(i).ok()).cloned() {
+            campo.set("AP", lopdf::dictionary! { "N" => self.doc.add_object(s) });
+        }
+        let copia = Puesto { id: self.doc.add_object(campo).0, pagina, giro, nuevo: true, ..p };
+        self.campos.push(copia.clone());
+        Some((copia, cambio))
     }
 
     /// El aspecto de un campo con su cambio.
@@ -296,13 +334,19 @@ impl Editor {
     fn aplicar(&self, cambios: &Cambios) -> Option<Document> {
         let mut doc = self.doc.clone();
         let mut escritura = Escritura::new(aspecto::fuentes(&doc).unwrap_or_default());
-        let mut borrados = HashSet::new();
+        let (mut borrados, mut nuevos) = (HashSet::new(), Vec::new());
         for p in &self.campos {
             let id = (p.id, self.generacion(p.id)?);
-            let Some(c) = cambios.get(&p.id) else { continue };
-            if c.borrado {
-                borrados.insert(id);
-                continue;
+            let c = match cambios.get(&p.id) {
+                Some(c) if !c.borrado => c,
+                None if !p.nuevo => continue,
+                _ => {
+                    borrados.insert(id);
+                    continue;
+                }
+            };
+            if p.nuevo {
+                nuevos.push((self.hojas[p.pagina].id, Object::Reference(id)));
             }
             let mut zona = self.hojas[p.pagina].al_pdf(&valida(&c.zona.unwrap_or(p.zona))?);
             let a = self.aspecto(p, Some(c));
@@ -319,17 +363,20 @@ impl Editor {
             aspecto::poner_fuentes(&mut doc, v)?;
         }
         if !borrados.is_empty() {
+            let quitar = |v: &mut Vec<Object>| v.retain(|o| !o.as_reference().is_ok_and(|id| borrados.contains(&id)));
             for h in &self.hojas {
-                quitar(&mut doc, h.id, b"Annots", &borrados);
+                en_la_pagina(&mut doc, h.id, quitar);
             }
-            if let Some(f) = doc.catalog().ok()?.get(b"AcroForm").ok().and_then(|o| o.as_reference().ok()) {
-                quitar(&mut doc, f, b"Fields", &borrados);
-            }
-            for id in borrados {
+            en_el_formulario(&mut doc, quitar);
+            for &id in &borrados {
                 let aspecto = doc.get_dictionary(id).ok()?.get(b"AP").ok().and_then(|o| codigos::diccionario(&doc, o)).and_then(|d| d.get(b"N").ok()?.as_reference().ok());
                 doc.objects.remove(&id);
                 aspecto.map(|a| doc.objects.remove(&a));
             }
+        }
+        for (hoja, campo) in nuevos {
+            en_la_pagina(&mut doc, hoja, |v| v.push(campo.clone()))?;
+            en_el_formulario(&mut doc, |v| v.push(campo))?;
         }
         Some(doc)
     }
@@ -390,13 +437,21 @@ fn giro(doc: &Document, c: &Dictionary) -> i64 {
     c.get(b"MK").ok().and_then(|o| codigos::diccionario(doc, o)).and_then(|m| m.get(b"R").ok()?.as_i64().ok()).unwrap_or(0).rem_euclid(360)
 }
 
-/// Quita referencias de una lista, que puede ser un objeto aparte.
-fn quitar(doc: &mut Document, dueno: ObjectId, clave: &[u8], fuera: &HashSet<ObjectId>) {
-    let Some(mut v) = doc.get_dictionary(dueno).ok().and_then(|d| codigos::lista(doc, d, clave)).cloned() else { return };
-    v.retain(|o| !o.as_reference().is_ok_and(|id| fuera.contains(&id)));
-    if let Ok(d) = doc.get_dictionary_mut(dueno) {
-        d.set(clave.to_vec(), v);
-    }
+/// Cambia la lista de anotaciones de una página, que puede ser un objeto aparte o no estar.
+fn en_la_pagina(doc: &mut Document, pagina: ObjectId, hacer: impl FnOnce(&mut Vec<Object>)) -> Option<()> {
+    let mut v = codigos::lista(doc, doc.get_dictionary(pagina).ok()?, b"Annots").cloned().unwrap_or_default();
+    hacer(&mut v);
+    doc.get_dictionary_mut(pagina).ok()?.set("Annots", v);
+    Some(())
+}
+
+/// Cambia la lista de campos del formulario.
+fn en_el_formulario(doc: &mut Document, hacer: impl FnOnce(&mut Vec<Object>)) -> Option<()> {
+    let form = codigos::diccionario(doc, doc.catalog().ok()?.get(b"AcroForm").ok()?)?;
+    let mut v = codigos::lista(doc, form, b"Fields").cloned().unwrap_or_default();
+    hacer(&mut v);
+    aspecto::formulario(doc)?.set("Fields", v);
+    Some(())
 }
 
 fn escrito(mut doc: Document) -> Result<Vec<u8>, Error> {

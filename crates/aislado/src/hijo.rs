@@ -99,6 +99,7 @@ impl Trabajo {
                 let e = editor?;
                 solo(Respuesta::Cabe(e.campo(id).is_none_or(|p| e.cabe(p, cambio.as_ref()))))
             }
+            Orden::Copiar { id, cambio, pagina } => solo(Respuesta::Copia(editor?.copiar(id, cambio.as_ref(), pagina))),
             Orden::Faltan { letra, texto } => solo(Respuesta::Faltan(editor?.faltan(&letra, &texto))),
             Orden::Dibujar { cambios, pagina, escala } => {
                 let im = editor?.dibujar(pdfium?, &cambios, pagina, escala)?;

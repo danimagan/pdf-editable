@@ -5,8 +5,8 @@
 use crate::{Ajustes, Archivo, Estado, Pantalla, Ventana, ajustes};
 use aislado::{Freno, Proceso, Taller};
 use nucleo::{Analisis, Catalogo, Convertido, Error, Limite, Limites, Opciones, Pagina};
-use slint::{ComponentHandle, Model, ModelRc, VecModel};
-use std::cell::RefCell;
+use slint::{ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel};
+use std::cell::{Cell, RefCell};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -18,6 +18,8 @@ use std::time::{Duration, Instant};
 const REVISORES: usize = 3;
 /// Por debajo se pide que se revise el resultado.
 const FIDELIDAD_MINIMA: f64 = 0.98;
+/// Sin ventana, lo que se espera por si llegan más antes de empezar: Windows los manda de uno en uno.
+const REPOSO: Duration = Duration::from_secs(1);
 
 struct Entrada {
     id: u64,
@@ -108,12 +110,20 @@ struct Cola {
     claves: Vec<String>,
     /// Lo que ha llegado mientras se convertía.
     esperan: Vec<PathBuf>,
+    /// El primero de lo último que se convierte solo. Los de antes siguen en la lista porque nadie ha visto el resumen.
+    desde: u64,
 }
 
 impl Cola {
     fn entrada(&mut self, id: u64) -> Option<&mut Entrada> {
         self.entradas.iter_mut().find(|e| e.id == id)
     }
+}
+
+/// Por dónde va lo que se convierte sin esperar a que se pulse el botón.
+pub enum Paso {
+    Va { hechos: i32, total: i32 },
+    Fin { titulo: String, texto: String, bien: bool },
 }
 
 pub struct Trabajo {
@@ -128,6 +138,12 @@ pub struct Trabajo {
     /// Cambia al vaciar la lista: lo que quede por revisar de la anterior ya no interesa.
     tanda: Arc<AtomicU64>,
     parada: Arc<Parada>,
+    /// Se convierte según llega, sin esperar a que se pulse el botón.
+    solo: Cell<bool>,
+    /// Se ha convertido algo sin ventana y aún no se ha abierto el resumen.
+    sin_ver: Cell<bool>,
+    reposo: Timer,
+    al_avanzar: Cell<Option<fn(Paso)>>,
 }
 
 thread_local! {
@@ -160,7 +176,7 @@ impl Trabajo {
         v.set_archivos(ModelRc::from(filas.clone()));
         let filas_guardados = Rc::new(VecModel::default());
         v.set_guardados(ModelRc::from(filas_guardados.clone()));
-        let t = Rc::new(Trabajo { ventana: v.as_weak(), cola: RefCell::default(), filas, guardados: RefCell::default(), filas_guardados, revisiones, conversiones, tanda, parada });
+        let t = Rc::new(Trabajo { ventana: v.as_weak(), cola: RefCell::default(), filas, guardados: RefCell::default(), filas_guardados, revisiones, conversiones, tanda, parada, solo: Cell::default(), sin_ver: Cell::default(), reposo: Timer::default(), al_avanzar: Cell::default() });
         TRABAJO.set(Some(t.clone()));
         t
     }
@@ -181,7 +197,7 @@ impl Trabajo {
         }
         // Se mira la lista, y no la pantalla, porque desde el resumen se puede estar en Configuración
         let convertida = self.cola.borrow().entradas.iter().any(|e| e.hecho.is_some());
-        if convertida || v.get_pantalla() == Pantalla::Guardados {
+        if convertida && !self.solo.get() || v.get_pantalla() == Pantalla::Guardados {
             self.vaciar();
         }
         v.set_mensaje("".into());
@@ -206,8 +222,12 @@ impl Trabajo {
             c.buscando -= 1;
             v.set_buscando(c.buscando > 0);
             for (real, ruta) in todos {
-                if c.entradas.iter().any(|e| e.real == real) {
-                    continue;
+                if let Some(i) = c.entradas.iter().position(|e| e.real == real) {
+                    if c.entradas[i].id >= c.desde {
+                        continue;
+                    }
+                    // Se vuelve a convertir: lo de la otra vez ya no interesa
+                    c.entradas.remove(i);
                 }
                 let id = c.siguiente;
                 c.siguiente += 1;
@@ -215,7 +235,9 @@ impl Trabajo {
                 c.entradas.push(Entrada { id, ruta, real, clave: None, probadas: 0, forzar: false, revisado: None, hecho: None });
             }
             if ninguno && c.entradas.is_empty() {
-                return v.set_mensaje("No hay ningún PDF en lo que has elegido.".into());
+                v.set_mensaje("No hay ningún PDF en lo que has elegido.".into());
+                self.esperar_por_si_llegan();
+                return;
             }
         }
         self.ensenar_todos();
@@ -223,6 +245,7 @@ impl Trabajo {
         if ninguno {
             v.set_nota("No hay ningún PDF en lo último que has añadido.".into());
         }
+        self.esperar_por_si_llegan();
     }
 
     /// `clave` es la última que se ha probado.
@@ -260,6 +283,7 @@ impl Trabajo {
         }
         self.ensenar(id);
         self.probar_claves(tanda);
+        self.esperar_por_si_llegan();
     }
 
     /// Prueba en los PDF protegidos las contraseñas ya escritas que aún no se hayan probado en ellos.
@@ -281,11 +305,15 @@ impl Trabajo {
     /// Vuelve a empezar, solo con lo que haya llegado mientras se convertía.
     pub fn vaciar(&self) {
         self.tanda.fetch_add(1, Ordering::SeqCst);
+        self.solo.set(false);
+        self.sin_ver.set(false);
+        self.reposo.stop();
         let esperan = std::mem::take(&mut *self.cola.borrow_mut()).esperan;
         self.ensenar_todos();
         let v = self.ver();
         v.set_buscando(false);
         v.set_mensaje("".into());
+        v.set_clave_de("".into());
         v.set_esperan(false);
         v.set_pantalla(Pantalla::Inicio);
         self.anadir(esperan);
@@ -355,7 +383,8 @@ impl Trabajo {
         let encargos: Vec<Encargo> = {
             let c = &mut *self.cola.borrow_mut();
             let mut elegidos = Vec::new();
-            for e in c.entradas.iter_mut().filter(|e| se_convierte(situacion(e, &a).0)) {
+            // Al convertir solo, los de la tanda anterior siguen en la lista
+            for e in c.entradas.iter_mut().filter(|e| e.hecho.is_none() && se_convierte(situacion(e, &a).0)) {
                 e.hecho = Some(Hecho::EnEspera);
                 elegidos.push(Encargo { id: e.id, ruta: e.ruta.clone(), clave: e.clave.clone(), forzar: e.forzar });
             }
@@ -371,6 +400,96 @@ impl Trabajo {
         self.parada.parar.store(false, Ordering::SeqCst);
         self.parada.ocupado.store(true, Ordering::SeqCst);
         let _ = self.conversiones.send((encargos, a));
+    }
+
+    /// Convierte unos PDF en cuanto estén revisados. Si llegan más, también.
+    pub fn convertir_solo(&self, rutas: Vec<PathBuf>) {
+        if !self.solo.get() && self.ver().get_pantalla() != Pantalla::Convirtiendo {
+            if self.sin_ver.get() {
+                let c = &mut *self.cola.borrow_mut();
+                c.desde = c.siguiente;
+            } else {
+                self.vaciar();
+            }
+        }
+        self.solo.set(true);
+        self.anadir(rutas);
+    }
+
+    /// Ya se sabe qué ha salido: lo próximo empieza otra lista.
+    pub fn visto(&self) {
+        self.sin_ver.set(false);
+    }
+
+    pub fn al_avanzar_solo(&self, hacer: fn(Paso)) {
+        self.al_avanzar.set(Some(hacer));
+    }
+
+    fn contar_paso(&self, p: Paso) {
+        if let Some(hacer) = self.al_avanzar.get() {
+            hacer(p);
+        }
+    }
+
+    fn esperar_por_si_llegan(&self) {
+        if self.solo.get() {
+            self.reposo.start(TimerMode::SingleShot, REPOSO, || {
+                if let Some(t) = TRABAJO.with_borrow(Clone::clone) {
+                    t.empezar_solo();
+                }
+            });
+        }
+    }
+
+    fn empezar_solo(&self) {
+        let v = self.ver();
+        // Si falta algo por revisar, se vuelve a intentar cuando esté
+        if !self.solo.get() || v.get_pantalla() == Pantalla::Convirtiendo || self.cola.borrow().buscando > 0 || v.get_revisando() {
+            return;
+        }
+        self.convertir();
+        if v.get_pantalla() == Pantalla::Convirtiendo {
+            self.contar_paso(Paso::Va { hechos: 0, total: self.filas.row_count() as i32 });
+        } else if self.cola.borrow().entradas.iter().any(|e| e.hecho.is_some()) {
+            // No había nada más que convertir, pero sí lo de antes
+            self.acabado(false);
+        } else {
+            self.fin_solo(false);
+        }
+    }
+
+    fn fin_solo(&self, cancelado: bool) {
+        let v = self.ver();
+        self.solo.set(false);
+        self.sin_ver.set(!v.window().is_visible());
+        let c = self.cola.borrow();
+        let ultimas: Vec<&Entrada> = c.entradas.iter().filter(|e| e.id >= c.desde).collect();
+        let p = parte(&ultimas, &v.get_ajustes(), cancelado);
+        drop(c);
+        self.contar_paso(p);
+    }
+
+    /// Lo deja, esté revisando o convirtiendo.
+    pub fn cancelar_solo(&self) {
+        if self.ver().get_pantalla() == Pantalla::Convirtiendo {
+            return self.cancelar();
+        }
+        // Lo de antes, si nadie lo ha visto, se queda
+        self.tanda.fetch_add(1, Ordering::SeqCst);
+        self.reposo.stop();
+        let queda = {
+            let c = &mut *self.cola.borrow_mut();
+            c.entradas.retain(|e| e.id < c.desde);
+            (c.desde, c.buscando, c.esperan) = (c.siguiente, 0, Vec::new());
+            let hechos = c.entradas.iter().any(|e| e.hecho.is_some());
+            if c.entradas.is_empty() { Pantalla::Inicio } else if hechos { Pantalla::Resumen } else { Pantalla::Lista }
+        };
+        self.ensenar_todos();
+        let v = self.ver();
+        v.set_buscando(false);
+        v.set_esperan(false);
+        v.set_pantalla(queda);
+        self.fin_solo(true);
     }
 
     pub fn cancelar(&self) {
@@ -396,6 +515,9 @@ impl Trabajo {
         if terminado {
             let v = self.ver();
             v.set_hechos(v.get_hechos() + 1);
+            if self.solo.get() {
+                self.contar_paso(Paso::Va { hechos: v.get_hechos(), total: self.filas.row_count() as i32 });
+            }
         }
     }
 
@@ -424,6 +546,9 @@ impl Trabajo {
             v.set_pantalla(Pantalla::Lista);
             v.set_esperan(false);
             let esperan = std::mem::take(&mut self.cola.borrow_mut().esperan);
+            if self.solo.get() {
+                return self.fin_solo(true);
+            }
             return self.anadir(esperan);
         };
         v.set_convertidos(convertidos as i32);
@@ -433,6 +558,14 @@ impl Trabajo {
         self.decir_donde(c.entradas.iter().filter(|e| matches!(e.hecho, Some(Hecho::Convertido(..)))).filter_map(destino).collect());
         drop(c);
         v.set_pantalla(Pantalla::Resumen);
+        if self.solo.get() {
+            let esperan = std::mem::take(&mut self.cola.borrow_mut().esperan);
+            v.set_esperan(false);
+            if !cancelado && !esperan.is_empty() {
+                return self.anadir(esperan);
+            }
+            self.fin_solo(cancelado);
+        }
         if convertidos > 0 && !cancelado && v.get_ajustes().abrir_carpeta {
             self.abrir_carpeta();
         }
@@ -441,7 +574,8 @@ impl Trabajo {
     /// Suma lo que acaba de salir a lo convertido desde que se abrió la app.
     fn apuntar_guardados(&self) {
         let mut g = self.guardados.borrow_mut();
-        for e in self.cola.borrow().entradas.iter().rev() {
+        let c = self.cola.borrow();
+        for e in c.entradas.iter().rev().filter(|e| e.id >= c.desde) {
             let (destino, (estado, detalle)) = match &e.hecho {
                 Some(Hecho::Convertido(d, c)) => (d, resultado(c)),
                 // Si se convirtió antes, dice más lo de entonces
@@ -750,6 +884,42 @@ fn situacion(e: &Entrada, a: &Ajustes) -> (Estado, String) {
     (Estado::Listo, t)
 }
 
+/// Qué se dice al terminar, si no hay ventana.
+fn parte(entradas: &[&Entrada], a: &Ajustes, cancelado: bool) -> Paso {
+    let (mut convertidos, mut firmados, mut ya, mut con_clave, mut resto) = (0, 0, 0, 0, 0);
+    for e in entradas {
+        match &e.hecho {
+            Some(Hecho::Convertido(_, c)) => {
+                convertidos += 1;
+                firmados += usize::from(c.quitado.firmas > 0);
+            }
+            Some(Hecho::YaExistia(_)) => ya += 1,
+            Some(_) => resto += 1,
+            None => match situacion(e, a).0 {
+                Estado::YaExiste => ya += 1,
+                Estado::Protegido => con_clave += 1,
+                _ => resto += 1,
+            },
+        }
+    }
+    let partes: Vec<String> = [
+        (convertidos, "PDF convertido", "PDF convertidos"),
+        (firmados, "ha perdido la firma digital", "han perdido la firma digital"),
+        (ya, "ya tenía su PDF editable", "ya tenían su PDF editable"),
+        (con_clave, "pide contraseña", "piden contraseña"),
+        (resto, "sin convertir", "sin convertir"),
+    ]
+    .into_iter()
+    .filter(|(n, ..)| *n > 0)
+    .map(|(n, uno, varios)| cuenta(n, uno, varios))
+    .collect();
+    Paso::Fin {
+        titulo: if cancelado { "Conversión cancelada" } else if convertidos > 0 { "Conversión terminada" } else { "No se ha convertido ningún PDF" }.into(),
+        texto: if !partes.is_empty() { partes.join(" · ") } else if cancelado { "No se ha convertido nada".into() } else { "No hay ningún PDF en lo que has elegido".into() },
+        bien: !cancelado && con_clave + resto == 0 && convertidos + ya > 0,
+    }
+}
+
 /// Qué ha salido de una conversión.
 fn resultado(c: &Convertido) -> (Estado, String) {
     let revisar = c.fidelidad < FIDELIDAD_MINIMA;
@@ -810,6 +980,28 @@ mod tests {
     }
 
     #[test]
+    fn lo_que_avisa_sin_ventana() {
+        let a = ajustes::de_fabrica();
+        let dice = |e: &[Entrada], cancelado| match parte(&e.iter().collect::<Vec<_>>(), &a, cancelado) {
+            Paso::Fin { titulo, texto, bien } => (titulo, texto, bien),
+            Paso::Va { .. } => unreachable!(),
+        };
+        let hecho = |firmas| Entrada {
+            hecho: Some(Hecho::Convertido("/a-editable.pdf".into(), Convertido { quitado: Quitado { firmas, ..Default::default() }, ..convertido() })),
+            ..entrada(None)
+        };
+        assert_eq!(dice(&[], false), ("No se ha convertido ningún PDF".into(), "No hay ningún PDF en lo que has elegido".into(), false));
+        assert_eq!(dice(&[hecho(0)], false), ("Conversión terminada".into(), "1 PDF convertido".into(), true));
+        let protegido = || entrada(Some(Err(Error::Protegido)));
+        assert_eq!(
+            dice(&[hecho(0), hecho(1), protegido(), con(&[(Pagina::Escaneada, 1)], 0)], false),
+            ("Conversión terminada".into(), "2 PDF convertidos · 1 ha perdido la firma digital · 1 pide contraseña · 1 sin convertir".into(), false)
+        );
+        assert_eq!(dice(&[protegido()], false), ("No se ha convertido ningún PDF".into(), "1 pide contraseña".into(), false));
+        assert_eq!(dice(&[], true), ("Conversión cancelada".into(), "No se ha convertido nada".into(), false));
+    }
+
+    #[test]
     fn donde_se_ha_guardado() {
         let dice = |r: &[&str]| donde(&r.iter().map(PathBuf::from).collect::<Vec<_>>());
         assert_eq!(dice(&[]), (String::new(), String::new()));
@@ -820,9 +1012,8 @@ mod tests {
         assert_eq!(guardado_como(Path::new("/a/x.pdf"), true), "Guardado como x.pdf\nen /a");
     }
 
-    #[test]
-    fn lo_que_dice_el_resumen() {
-        let c = Convertido {
+    fn convertido() -> Convertido {
+        Convertido {
             pdf: vec![],
             paginas: 1,
             escaneadas: 0,
@@ -834,7 +1025,12 @@ mod tests {
             letras: 900,
             motivos: Default::default(),
             quitado: Quitado { firmas: 1, activo: false, adjuntos: false },
-        };
+        }
+    }
+
+    #[test]
+    fn lo_que_dice_el_resumen() {
+        let c = convertido();
         assert_eq!(resultado(&c), (Estado::Convertido, "Convertido, sin la firma digital · 1 página · 48 campos".into()));
         let c = Convertido { fidelidad: 0.9796, quitado: Quitado::default(), letras_fijas: 3, ..c };
         assert_eq!(resultado(&c), (Estado::Revisar, "Convertido, revisar: se ve igual al 97,9 % · 1 página · 48 campos · 3 de 900 letras no se pueden editar".into()));

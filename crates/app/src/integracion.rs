@@ -35,9 +35,10 @@ fn poner_menu(clases: &str, exe: &str) -> std::io::Result<()> {
     for d in DONDE {
         let clave = format!(r"{clases}\{d}");
         registro::poner(&clave, "MUIVerb", "Hacer PDF editable")?;
+        registro::poner(&clave, "Icon", &format!("\"{exe}\",0"))?;
         // Sin esto, el menú no sale si se eligen más de 15 archivos
         registro::poner(&clave, "MultiSelectModel", "Player")?;
-        registro::poner(&format!(r"{clave}\command"), "", &format!("\"{exe}\" \"%1\""))?;
+        registro::poner(&format!(r"{clave}\command"), "", &format!("\"{exe}\" --menu \"%1\""))?;
     }
     Ok(())
 }
@@ -95,7 +96,7 @@ mod tests {
         for d in DONDE {
             let clave = format!(r"{PRUEBA}\{d}");
             assert_eq!(registro::leer(&clave, "MUIVerb").as_deref(), Some("Hacer PDF editable"));
-            assert_eq!(registro::leer(&format!(r"{clave}\command"), "").as_deref(), Some(r#""C:\Mis programas\app.exe" "%1""#));
+            assert_eq!(registro::leer(&format!(r"{clave}\command"), "").as_deref(), Some(r#""C:\Mis programas\app.exe" --menu "%1""#));
         }
         quitar_menu(PRUEBA);
         assert!(DONDE.iter().all(|d| registro::leer(&format!(r"{PRUEBA}\{d}"), "MUIVerb").is_none()));

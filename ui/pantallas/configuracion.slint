@@ -151,6 +151,14 @@ export component PantallaConfiguracion {
                         puesto: root.ajustes.menu_contextual;
                         cambiar(v) => { root.ajustes.menu_contextual = v; root.cambiados(); }
                     }
+                    if root.ajustes.menu_contextual : FilaLista {
+                        icono: Iconos.convirtiendo;
+                        titulo: "Al usar el menú contextual";
+                        descripcion: "En segundo plano, se convierte sin abrir la ventana y Windows avisa al terminar";
+                        opciones: ["Abrir la ventana", "Convertir en segundo plano"];
+                        elegida: root.ajustes.segundo_plano ? 1 : 0;
+                        cambiar(i) => { root.ajustes.segundo_plano = i == 1; root.cambiados(); }
+                    }
                     FilaLista {
                         icono: Iconos.tema;
                         titulo: "Tema";

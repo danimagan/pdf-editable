@@ -1,4 +1,4 @@
-// El editor de campos: mover, cambiar de tamaño y borrar los campos de un PDF editable, y cambiar su texto y su aspecto.
+// El editor de campos: mover, cambiar de tamaño, copiar y borrar los campos de un PDF editable, y cambiar su texto y su aspecto.
 //
 // Las medidas de la página van en puntos (float) desde la esquina de arriba a la izquierda, y `escala` dice cuántos
 // píxeles ocupa cada uno. Rust aplica cada cambio y vuelve a dibujar la página: lo que se ve es el resultado real.
@@ -205,6 +205,7 @@ export component VentanaEditor inherits Window {
     in property <bool> modificado;
     in property <bool> se_puede_deshacer;
     in property <bool> se_puede_rehacer;
+    in property <bool> se_puede_pegar;
     in property <[CampoVista]> campos;
     in property <image> dibujo;
     in property <float> ancho_pagina;
@@ -241,6 +242,8 @@ export component VentanaEditor inherits Window {
     callback elegir_todos();
     /// Suma a la zona de los campos elegidos.
     callback cambiar(Zona);
+    callback copiar();
+    callback pegar();
     callback borrar();
     callback escribir(string);
     callback buscar_letra(string);
@@ -278,6 +281,18 @@ export component VentanaEditor inherits Window {
         root.elegido = i;
         root.arrastrando = false;
         if (i >= 0) { root.zona = root.campos[i].zona; }
+    }
+    /// Desplaza la página lo justo para que se vea el campo elegido.
+    public function traer_a_la_vista() {
+        if (root.elegido < 0) { return; }
+        let x = hoja.x + root.zona.x * root.escala * 1px;
+        let y = hoja.y + root.zona.y * root.escala * 1px;
+        let ancho = root.zona.ancho * root.escala * 1px;
+        let alto = root.zona.alto * root.escala * 1px;
+        if (y + vista.content_y < 24px) { vista.content_y = min(0px, 24px - y); }
+        else if (y + alto + vista.content_y > vista.visible_height - 24px) { vista.content_y = max(vista.visible_height - vista.content_height, vista.visible_height - 24px - y - alto); }
+        if (x + vista.content_x < 24px) { vista.content_x = min(0px, 24px - x); }
+        else if (x + ancho + vista.content_x > vista.visible_width - 24px) { vista.content_x = max(vista.visible_width - vista.content_width, vista.visible_width - 24px - x - ancho); }
     }
     /// Aplica el número que se está escribiendo, antes de elegir otro campo o guardar.
     public function confirmar() { caja_cuerpo.aplicar(); caja_separacion.aplicar(); }
@@ -361,6 +376,8 @@ export component VentanaEditor inherits Window {
                 root.elegir(mod(max(root.elegido, 0) + root.campos.length - 1, root.campos.length));
                 return accept;
             }
+            if (e.modifiers.control && e.text == "c" && root.cuantos > 0) { root.copiar(); return accept; }
+            if (e.modifiers.control && e.text == "v" && root.se_puede_pegar) { root.pegar(); return accept; }
             if (root.elegido < 0) { return reject; }
             if (e.text == Key.Escape) { root.elegir(-1); return accept; }
             if (e.text == Key.Delete || e.text == Key.Backspace) { root.borrar(); return accept; }
@@ -385,6 +402,8 @@ export component VentanaEditor inherits Window {
                 BotonIcono { icono: Iconos.deshacer; etiqueta: "Deshacer"; ayuda: "Deshacer (Ctrl+Z)"; enabled: root.se_puede_deshacer; clicked => { root.deshacer(); } }
                 BotonIcono { icono: Iconos.rehacer; etiqueta: "Rehacer"; ayuda: "Rehacer (Ctrl+Y)"; enabled: root.se_puede_rehacer; clicked => { root.rehacer(); } }
                 Separacion { }
+                BotonIcono { icono: Iconos.copiar; etiqueta: "Copiar"; ayuda: "Copiar los campos elegidos (Ctrl+C)"; enabled: root.cuantos > 0; clicked => { root.copiar(); atajos.focus(); } }
+                BotonIcono { icono: Iconos.pegar; etiqueta: "Pegar"; ayuda: "Pegar los campos copiados en esta página (Ctrl+V)"; enabled: root.se_puede_pegar; clicked => { root.pegar(); atajos.focus(); } }
                 BotonIcono { icono: Iconos.borrar; etiqueta: "Borrar"; ayuda: "Borrar los campos elegidos y su texto (Supr)"; enabled: root.elegido >= 0; clicked => { root.borrar(); } }
                 Rectangle { horizontal_stretch: 1; }
                 BotonIcono { icono: Iconos.anterior; etiqueta: "Página anterior"; ayuda: "Página anterior (RePág)"; enabled: root.pagina > 0; clicked => { root.ir_a(root.pagina - 1); } }
@@ -762,7 +781,7 @@ export component VentanaEditor inherits Window {
                     text: root.mensaje != "" ? root.mensaje
                         : !root.abierto ? "Abre un PDF convertido con «PDF Editable»"
                         : root.elegido < 0 ? "Pulsa en un campo para cambiarlo. Para elegir varios, Ctrl+clic o rodéalos con el ratón"
-                        : "Intro o doble clic: cambiar el texto · Flechas: mover · Mayús+flechas: tamaño · Ctrl+flechas: ajuste fino · Supr: borrar";
+                        : "Intro o doble clic: cambiar el texto · Flechas: mover · Mayús+flechas: tamaño · Ctrl+flechas: ajuste fino · Ctrl+C y Ctrl+V: copiar y pegar · Supr: borrar";
                 }
             }
         }

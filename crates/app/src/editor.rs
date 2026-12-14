@@ -19,6 +19,8 @@ const PIXELES_MAXIMOS: f32 = 40_000_000.0;
 const ESPERA: Duration = Duration::from_millis(150);
 /// Lo escrito sin parar más que esto se deshace de una vez.
 const PAUSA: Duration = Duration::from_secs(2);
+/// Lo que se aparta cada copia de la anterior, en puntos, para que no se tapen.
+const SALTO: f64 = 12.0;
 /// En el mismo orden que los botones.
 const ALINEACIONES: [Alineacion; 4] = [Alineacion::Izquierda, Alineacion::Centro, Alineacion::Derecha, Alineacion::Justificada];
 
@@ -39,6 +41,15 @@ struct Sesion {
     principal: Option<u32>,
     /// Cuándo se ha escrito por última vez en el campo elegido.
     escribiendo: Option<Instant>,
+    /// Los campos copiados, con los cambios que tenían entonces.
+    copiados: Vec<(u32, Option<Cambio>)>,
+    /// Cuántas veces se han pegado en cada página. En la suya empieza en 1: ahí ya están los originales.
+    pegados: BTreeMap<usize, u32>,
+}
+
+/// El campo está en el PDF: no se ha borrado, o es una copia que no se ha deshecho.
+fn esta(p: &Puesto, cambios: &Cambios) -> bool {
+    cambios.get(&p.id).map_or(!p.nuevo, |c| !c.borrado)
 }
 
 impl Sesion {
@@ -116,6 +127,8 @@ pub fn preparar_con(v: &VentanaEditor, taller: Option<Taller>) -> Control {
     conectar!(on_rodear, |c, z, sumar| c.rodear(z, sumar));
     conectar!(on_elegir_todos, |c| c.rodear(Zona { x: 0.0, y: 0.0, ancho: f32::MAX, alto: f32::MAX }, false));
     conectar!(on_cambiar, |c, d| c.mover(d));
+    conectar!(on_copiar, |c| c.copiar());
+    conectar!(on_pegar, |c| c.pegar());
     conectar!(on_borrar, |c| c.borrar());
     conectar!(on_escribir, |c, t| c.escribir(&t));
     conectar!(on_buscar_letra, |c, t| c.buscar_letra(&t));
@@ -278,8 +291,9 @@ impl Control {
                 v.set_abierto(true);
                 self.decir("", false);
                 let vacio = Cambios::new;
-                let s = Sesion { editor, ruta, cambios: vacio(), guardado: vacio(), deshacer: vec![], rehacer: vec![], pagina: 0, escala: 1.0, a_la_vista: vec![], elegidos: BTreeSet::new(), principal: None, escribiendo: None };
+                let s = Sesion { editor, ruta, cambios: vacio(), guardado: vacio(), deshacer: vec![], rehacer: vec![], pagina: 0, escala: 1.0, a_la_vista: vec![], elegidos: BTreeSet::new(), principal: None, escribiendo: None, copiados: vec![], pegados: BTreeMap::new() };
                 self.estado.borrow_mut().sesion = Some(s);
+                v.set_se_puede_pegar(false);
                 self.elegir(BTreeSet::new(), None);
                 self.ensenar_colores();
                 self.zoom(0);
@@ -441,10 +455,76 @@ impl Control {
         self.cambiado();
     }
 
+    fn copiar(&self) {
+        self.ver().invoke_confirmar();
+        let mut n = 0;
+        self.con_sesion(|s| {
+            s.copiados = s.elegidos.iter().map(|id| (*id, s.cambios.get(id).cloned())).collect();
+            s.pegados = BTreeMap::from([(s.pagina, 1)]);
+            n = s.copiados.len();
+        });
+        if n > 0 {
+            self.ver().set_se_puede_pegar(true);
+            let t = if n == 1 { "Campo copiado. Pégalo con Ctrl+V en esta página o en otra.".into() } else { format!("{n} campos copiados. Pégalos con Ctrl+V en esta página o en otra.") };
+            self.decir(&t, false);
+        }
+    }
+
+    /// Pone en la página que se ve una copia de los campos copiados, y la deja elegida para llevarla a su sitio.
+    fn pegar(&self) {
+        self.ver().invoke_confirmar();
+        let (mut nuevos, mut faltan) = (Cambios::new(), 0);
+        self.con_sesion(|s| {
+            for (id, c) in &s.copiados {
+                match s.editor.copiar(*id, c.as_ref(), s.pagina) {
+                    Some((id, c)) => {
+                        nuevos.insert(id, c);
+                    }
+                    None => faltan += 1,
+                }
+            }
+            if nuevos.is_empty() {
+                return;
+            }
+            let veces = s.pegados.entry(s.pagina).or_default();
+            let salto = f64::from(*veces) * SALTO;
+            *veces += 1;
+            let (ancho, alto) = s.editor.paginas()[s.pagina];
+            let extremo = |i: usize, mayor: bool| nuevos.values().filter_map(|c| c.zona).map(|z| z[i]).reduce(|a, b| if mayor { a.max(b) } else { a.min(b) }).unwrap_or(0.0);
+            // Hacia abajo y a la derecha; si no cabe, al otro lado. Y siempre dentro de la página, que puede ser más pequeña
+            let sitio = |de: f64, a: f64, tope: f64| (if a + salto <= tope { salto } else { -salto }).min(tope - a).max(-de);
+            let (dx, dy) = (sitio(extremo(0, false), extremo(2, true), ancho), sitio(extremo(1, false), extremo(3, true), alto));
+            for z in nuevos.values_mut().filter_map(|c| c.zona.as_mut()) {
+                *z = [z[0] + dx, z[1] + dy, z[2] + dx, z[3] + dy];
+            }
+            s.apuntar();
+            s.cambios.extend(nuevos.clone());
+        });
+        let n = nuevos.len();
+        if n > 0 {
+            self.elegir(nuevos.into_keys().collect(), None);
+            self.pintar();
+            self.ver().invoke_traer_a_la_vista();
+        }
+        match (n, faltan) {
+            (_, 1..) => self.decir("No se reconoce la tipografía de algún campo copiado: no se puede pegar en esta página.", true),
+            (1, _) => self.decir("Campo pegado. Arrástralo a su sitio o muévelo con las flechas.", false),
+            (2.., _) => self.decir(&format!("{n} campos pegados. Arrástralos a su sitio o muévelos con las flechas."), false),
+            _ => {}
+        }
+    }
+
     fn borrar(&self) {
         self.con_sesion(|s| {
             s.apuntar();
-            s.cambios.extend(s.elegidos.iter().map(|id| (*id, Cambio::borrar())));
+            for id in &s.elegidos {
+                // Sin su cambio, una copia deja de estar
+                if s.editor.campo(*id).is_some_and(|p| p.nuevo) {
+                    s.cambios.remove(id);
+                } else {
+                    s.cambios.insert(*id, Cambio::borrar());
+                }
+            }
         });
         self.elegir(BTreeSet::new(), None);
         self.pintar();
@@ -559,7 +639,7 @@ impl Control {
         let estado = self.estado.borrow();
         let Some(s) = &estado.sesion else { return };
         let mut veces: BTreeMap<Rgb, usize> = BTreeMap::new();
-        for a in s.editor.campos.iter().map(|p| s.aspecto(p)) {
+        for a in s.editor.campos.iter().filter(|p| esta(p, &s.cambios)).map(|p| s.aspecto(p)) {
             for c in [Some(a.color), a.fondo].into_iter().flatten() {
                 *veces.entry(c).or_default() += 1;
             }
@@ -640,8 +720,8 @@ impl Control {
                 a.push(std::mem::replace(&mut s.cambios, c));
             }
             s.escribiendo = None;
-            let cambios = &s.cambios;
-            s.elegidos.retain(|id| !cambios.get(id).is_some_and(|c| c.borrado));
+            let (editor, cambios) = (&s.editor, &s.cambios);
+            s.elegidos.retain(|id| editor.campo(*id).is_some_and(|p| esta(p, cambios)));
             s.principal = s.principal.filter(|p| s.elegidos.contains(p)).or_else(|| s.elegidos.last().copied());
         });
         self.cambiado();
@@ -744,10 +824,7 @@ impl Control {
         }
         let mut vista = Vec::new();
         s.a_la_vista.clear();
-        for c in s.editor.campos.iter().filter(|c| c.pagina == s.pagina) {
-            if s.cambios.get(&c.id).is_some_and(|c| c.borrado) {
-                continue;
-            }
+        for c in s.editor.campos.iter().filter(|c| c.pagina == s.pagina && esta(c, &s.cambios)) {
             let z = s.zona(c);
             s.a_la_vista.push(c.id);
             let zona = Zona { x: z[0] as f32, y: z[1] as f32, ancho: (z[2] - z[0]) as f32, alto: (z[3] - z[1]) as f32 };

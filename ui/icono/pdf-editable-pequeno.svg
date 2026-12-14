@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 256 256">
+  <!-- El mismo, más sencillo, para los tamaños pequeños y junto al reloj -->
+  <defs><linearGradient id="f" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#4F46E5"/><stop offset="1" stop-color="#3730A3"/></linearGradient></defs>
+  <rect x="0" y="0" width="256" height="256" rx="52" fill="url(#f)"/>
+  <path d="M60 32 H144 L192 80 V212 a12 12 0 0 1 -12 12 H60 a12 12 0 0 1 -12 -12 V44 a12 12 0 0 1 12 -12 Z" fill="#FFFFFF"/>
+  <path d="M144 32 L192 80 H156 a12 12 0 0 1 -12 -12 Z" fill="#A5B4FC"/>
+  <g transform="translate(88 218) rotate(-45) scale(1.25)">
+    <path d="M0 0 L26 -19 H128 a12 12 0 0 1 12 12 V7 a12 12 0 0 1 -12 12 H26 Z" fill="#3730A3" stroke="#3730A3" stroke-width="20" stroke-linejoin="round"/>
+    <path d="M0 0 L26 -19 V19 Z" fill="#FDE7C7"/>
+    <path d="M0 0 L10 -7.3 V7.3 Z" fill="#1E293B"/>
+    <rect x="26" y="-19" width="86" height="38" fill="#FBBF24"/>
+    <path d="M112 -19 H128 a12 12 0 0 1 12 12 V7 a12 12 0 0 1 -12 12 H112 Z" fill="#FB7185"/>
+  </g>
+</svg>

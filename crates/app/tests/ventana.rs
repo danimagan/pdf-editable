@@ -181,6 +181,7 @@ fn mover_estirar_y_borrar() {
     p.v.invoke_seguir(false);
     assert_eq!(p.v.get_campos().row_count(), cuantos - 1);
     aspecto(&p, &control);
+    copiar_y_pegar(&p, &control);
     guardar_como(&p, &control);
     let _ = std::fs::remove_dir_all(carpeta);
 }
@@ -231,6 +232,86 @@ fn guardar_como(p: &Prueba, control: &editor::Control) {
     assert_eq!(veces.get(), 1);
     p.raton((110.0, 26.0), (110.0, 26.0), true);
     assert_eq!(veces.get(), 2);
+}
+
+/// Copiar y pegar campos con los atajos y los botones.
+fn copiar_y_pegar(p: &Prueba, control: &editor::Control) {
+    use slint::platform::Key;
+    let abrir = || {
+        control.abrir(control.ruta().unwrap());
+        if p.v.get_aviso() == pdf_editable_app::Aviso::SinGuardar {
+            p.v.invoke_seguir(false);
+        }
+    };
+    abrir();
+    let (cuantos, uno) = (p.v.get_campos().row_count(), "Salario base");
+    let copias = |t: &str| p.v.get_campos().iter().filter(|c| c.texto == t).map(|c| c.zona).collect::<Vec<_>>();
+    let z = p.campo(uno).1;
+    // Sin nada copiado no pega
+    p.con_control("v");
+    assert!(!p.v.get_se_puede_pegar() && !p.v.get_se_puede_deshacer());
+    let a = p.en_ventana(z.x + 6.0, z.y + z.alto / 2.0);
+    p.raton(a, a, true);
+    p.con_control("c");
+    assert!(p.v.get_se_puede_pegar() && !p.v.get_modificado() && p.v.get_mensaje().starts_with("Campo copiado"));
+    // Cada copia queda elegida, algo apartada de la anterior y del mismo tamaño
+    p.con_control("v");
+    p.captura("18-pegado");
+    p.con_control("v");
+    let v = copias(uno);
+    assert_eq!((v.len(), p.v.get_cuantos(), p.v.get_campos().row_count()), (3, 1, cuantos + 2));
+    for (i, c) in v.iter().enumerate() {
+        let d = 12.0 * i as f32;
+        assert!((c.x - z.x - d).abs() < 0.01 && (c.y - z.y - d).abs() < 0.01 && (c.ancho - z.ancho).abs() < 0.01, "{z:?} → {c:?}");
+    }
+    assert_eq!(p.v.get_texto(), uno);
+
+    // La copia se cambia sin tocar el original, se borra, y todo se deshace y se rehace
+    p.v.invoke_escribir("Copia inventada".into());
+    p.tecla(Key::Escape);
+    p.v.invoke_confirmar();
+    p.con_control("z");
+    p.con_control("y");
+    assert_eq!((copias(uno).len(), copias("Copia inventada").len()), (2, 1));
+    let b = p.en_ventana(v[2].x + v[2].ancho - 4.0, v[2].y + v[2].alto - 3.0);
+    p.raton(b, b, true);
+    assert_eq!(p.v.get_texto(), "Copia inventada");
+    p.tecla(Key::Delete);
+    assert_eq!(p.v.get_campos().row_count(), cuantos + 1);
+    for _ in 0..4 {
+        p.con_control("z");
+    }
+    assert!(p.v.get_campos().row_count() == cuantos && !p.v.get_modificado());
+    for _ in 0..3 {
+        p.con_control("y");
+    }
+    assert_eq!((copias(uno).len(), copias("Copia inventada").len()), (2, 1));
+
+    // Copiar, borrar y pegar hace lo mismo que cortar. Con los botones y con varios campos
+    control_a(p);
+    let elegidos = p.v.get_cuantos();
+    p.raton((256.0, 26.0), (256.0, 26.0), true);
+    assert_eq!(p.v.get_mensaje(), format!("{elegidos} campos copiados. Pégalos con Ctrl+V en esta página o en otra."));
+    p.tecla(Key::Delete);
+    assert_eq!(p.v.get_campos().row_count(), 0);
+    p.raton((296.0, 26.0), (296.0, 26.0), true);
+    assert_eq!((p.v.get_cuantos(), p.v.get_campos().row_count() as i32), (elegidos, elegidos));
+    p.captura("19-pegados-todos");
+    let (ancho, alto) = (p.v.get_ancho_pagina(), p.v.get_alto_pagina());
+    assert!(p.v.get_campos().iter().all(|c| c.zona.x >= 0.0 && c.zona.y >= 0.0 && c.zona.x + c.zona.ancho <= ancho + 0.01 && c.zona.y + c.zona.alto <= alto + 0.01));
+    p.con_control("z");
+    p.con_control("z");
+
+    // Guardado, son campos como los demás
+    p.con_control("s");
+    assert!(!p.v.get_modificado(), "{}", p.v.get_mensaje());
+    abrir();
+    assert_eq!((p.v.get_campos().row_count(), copias("Copia inventada").len(), p.v.get_se_puede_pegar()), (cuantos + 2, 1, false));
+}
+
+fn control_a(p: &Prueba) {
+    p.con_control("a");
+    assert_eq!(p.v.get_cuantos() as usize, p.v.get_campos().row_count());
 }
 
 /// Varios campos a la vez y la barra del texto y la letra.

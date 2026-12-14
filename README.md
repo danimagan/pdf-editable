@@ -26,8 +26,14 @@ Aplicación para Windows que convertirá tus PDF en otros cuyo texto podrás **c
 2. **Revisa la lista:** dice qué se puede convertir y qué no.
 3. Pulsa **Convertir**. Puedes cancelar en cualquier momento.
 4. En el resumen, un recuadro verde dice cuántos PDF se han guardado y en qué carpeta, con **Abrir carpeta**. Cada fila dice el nombre del archivo creado y, si están en varias carpetas, también la suya, con un botón para abrirla.
-5. **Abrir** muestra el PDF editable y **Editar** lo abre en el editor de campos, donde se cambian el texto, la letra y los colores, y se mueven, estiran o borran los campos.
+5. **Abrir** muestra el PDF editable y **Editar** lo abre en el editor de campos, donde se cambian el texto, la letra y los colores, y se mueven, estiran, copian o borran los campos.
 6. Para volver a ellos, pulsa **Ya convertidos** en Inicio: salen todos los convertidos desde que abriste la aplicación. La lista se vacía al cerrarla; los PDF siguen en su carpeta.
+
+Para **copiar campos** en el editor, elige uno o varios y pulsa **Copiar** (`Ctrl+C`). Con **Pegar** (`Ctrl+V`), la copia sale en la página que estás viendo, la misma u otra del mismo PDF:
+
+- **La copia es un campo nuevo e independiente**, con el mismo texto y aspecto. Queda elegida y algo apartada del original, para que la lleves a su sitio. Se deshace como lo demás.
+- **Para mover un campo a otra página:** cópialo, bórralo y pégalo en ella.
+- **En otro PDF** no se puede pegar.
 
 | En la lista | Qué pasa |
 |---|---|
@@ -41,6 +47,13 @@ En **Configuración** se cambian el límite de páginas, qué hacer con los enla
 
 En **Configuración › Aplicación** se puede activar **«Hacer PDF editable» en el menú contextual**, que viene desactivado: al pulsar con el botón derecho uno o varios PDF, o una carpeta, se abre la aplicación con ellos en la lista. En Windows 11 está dentro de «Mostrar más opciones».
 
+Al activarlo aparece **Al usar el menú contextual**, donde puedes elegir **Convertir en segundo plano** en lugar de **Abrir la ventana**. Así los PDF se convierten sin abrirla:
+
+- **Mientras convierte:** sale un icono junto al reloj, que dice por dónde va. Desde él puedes abrir la ventana o cancelar.
+- **Al terminar:** Windows avisa de cuántos se han convertido, cuántos han perdido la firma digital, cuántos piden contraseña y cuántos no se han convertido. El icono se queda: púlsalo para ver el resumen, o elige **Cerrar PDF Editable** en su menú.
+- **Si conviertes más antes de abrir el resumen:** se suman a él. El aviso de Windows cuenta solo los últimos.
+- **Si la ventana ya está abierta:** los PDF van a su lista, como siempre.
+
 ## 🚦 Estado
 
 | Fase | Estado |
@@ -49,7 +62,7 @@ En **Configuración › Aplicación** se puede activar **«Hacer PDF editable» 
 | Base: repositorio, pruebas y control de privacidad | ✅ Hecha |
 | PDF digitales | ⏳ En curso |
 | Tipografía | ⏳ En curso |
-| Aplicación con ventana: la conversión, la configuración y el editor están programados, y la conversión, probada a mano; faltan el segundo plano, las actualizaciones y el icono | ⏳ En curso |
+| Aplicación con ventana: la conversión, el segundo plano, la configuración, el editor y el icono están programados, y la conversión, probada a mano; solo faltan las actualizaciones | ⏳ En curso |
 | Seguridad: los PDF ya se abren en un proceso aislado; faltan las pruebas con PDF deformados y la auditoría | ⏳ En curso |
 | Publicación de la versión 1.0.0 | ⚪ Pendiente |
 | PDF escaneados | ⚪ Después de la 1.0.0 |
@@ -105,9 +118,10 @@ cargo run --release -p pdf-editable-app
 | Orden | Qué hace |
 |---|---|
 | `pdf-editable-app [<pdf \| carpeta>...]` | Abre la ventana, con esos PDF o carpetas ya en la lista. Si ya hay una abierta, van a ella |
+| `pdf-editable-app --menu <pdf \| carpeta>...` | La que usa el menú contextual. Igual que la anterior, pero convierte en segundo plano si así está en **Configuración** |
 | `pdf-editable-app --editar [<pdf>]` | Abre solo el editor de campos |
 
-Los PDF que llegan así, o desde el menú contextual, mientras se convierten otros, esperan: al terminar, pulsa **Seguir con los que esperan** en el resumen.
+Los PDF que llegan así, o desde el menú contextual, mientras se convierten otros, esperan: al terminar, pulsa **Seguir con los que esperan** en el resumen. En segundo plano no hace falta: se convierten a continuación.
 
 ## ▶️ Convertir desde la terminal
 
@@ -155,11 +169,12 @@ Con `--help` salen todas.
 | [write-fonts](https://github.com/googlefonts/fontations) y [kurbo](https://github.com/linebender/kurbo) | Completar las fuentes que el PDF trae recortadas |
 | [image](https://github.com/image-rs/image) | Comparar el dibujo del original y el del editable |
 | [getrandom](https://github.com/rust-random/getrandom) | Generar las claves de cifrado |
-| [windows-sys](https://github.com/microsoft/windows-rs) | Crear en Windows el proceso aislado, abrir archivos con su programa, leer el tamaño del texto y poner el menú contextual |
+| [windows-sys](https://github.com/microsoft/windows-rs) | Crear en Windows el proceso aislado, abrir archivos con su programa, leer el tamaño del texto, poner el menú contextual y avisar al terminar |
 | [serde](https://github.com/serde-rs/serde) y [postcard](https://github.com/jamesmunns/postcard) | Pasar datos entre la aplicación y ese proceso |
 | [Slint](https://github.com/slint-ui/slint) | La ventana |
 | [rfd](https://github.com/PolyMeilex/rfd) | Elegir archivos y carpetas en la ventana |
 | [Fluent System Icons](https://github.com/microsoft/fluentui-system-icons) | Los iconos de la ventana |
+| [resvg](https://github.com/linebender/resvg) | Dibujar los iconos de la aplicación y del editor al compilarla |
 
 ## 🔒 Documentos de prueba y privacidad
 

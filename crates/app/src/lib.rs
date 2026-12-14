@@ -3,6 +3,7 @@
 slint::include_modules!();
 
 pub mod ajustes;
+mod bandeja;
 pub mod editor;
 pub mod instancia;
 mod integracion;
