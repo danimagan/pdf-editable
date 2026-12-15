@@ -109,7 +109,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w packaging/
 
 - **Solo Windows:** ni versión, ni paquetes, ni CI para Linux.
 - **Lector prioritario:** [Google Chrome](https://www.google.com/chrome/). Las pruebas automáticas usan su motor, [PDFium](https://pdfium.googlesource.com/pdfium/), así que valen para él. [Edge](https://www.microsoft.com/edge) es secundario. [Adobe Acrobat](https://www.adobe.com/es/acrobat/pdf-reader.html) gratuito también, y esas pruebas no demuestran nada sobre él: todo cambio de formato de los campos necesita ahí una prueba manual del usuario.
-- **Diseño:** toda elección la aprueba el usuario. Preséntale las opciones con pros y contras.
+- **Diseño de la interfaz:** las decisiones que el usuario va a ver (aspecto, textos, disposición) las aprueba él: preséntale las opciones con pros y contras. Los detalles internos que no cambian lo que se ve, decídelos tú.
 - **Idioma:** documentación e interfaz, solo en español.
 - **Errores y registros:** nunca incluyen texto ni títulos de documentos.
 - **Pruebas con PDFium:** en una sola función por ejecutable de pruebas, porque no admite varios hilos a la vez.
