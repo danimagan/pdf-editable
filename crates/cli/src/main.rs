@@ -153,7 +153,14 @@ fn conversion(
         otro => otro?,
     };
     nucleo::escribir_seguro(destino, &c.pdf)?;
-    let mut t = format!("convertido, {}, {}, fidelidad {:.1} %", cuenta(c.paginas, "página", "páginas"), cuenta(c.campos, "campo", "campos"), c.fidelidad * 100.0);
+    let mut t = format!("convertido, {}, {}", cuenta(c.paginas, "página", "páginas"), cuenta(c.campos, "campo", "campos"));
+    // Las leídas no se comparan con el original: salen derechas
+    if c.reconocidas < c.paginas {
+        t += &format!(", fidelidad {:.1} %", c.fidelidad * 100.0);
+    }
+    if c.reconocidas > 0 {
+        t += &format!(", {} con texto leído: revísalo", cuenta(c.reconocidas, "página escaneada", "páginas escaneadas"));
+    }
     if c.escaneadas > 0 {
         t += &format!(", {} sin convertir", cuenta(c.escaneadas, "página escaneada", "páginas escaneadas"));
     }

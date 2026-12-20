@@ -854,7 +854,7 @@ fn fallo(e: &Error) -> (Estado, String) {
     match e {
         Error::Cancelado => (Estado::EnEspera, "No se ha llegado a convertir".into()),
         Error::Protegido => (Estado::Protegido, "Protegido con contraseña".into()),
-        Error::Escaneado => (Estado::Escaneado, "Escaneado: todavía no se puede convertir".into()),
+        Error::Escaneado => (Estado::Escaneado, "Escaneado: faltan los archivos que leen el texto".into()),
         Error::SinTexto => (Estado::Escaneado, "No tiene texto que se pueda convertir en campos".into()),
         Error::Limite(Limite::Tamano) => (Estado::Error, format!("Ocupa más de {} MB", Limites::default().bytes.unwrap_or(0) >> 20)),
         Error::SinPdfium => (Estado::Error, "Falta pdfium.dll junto al programa".into()),
@@ -874,8 +874,8 @@ fn situacion(e: &Entrada, a: &Ajustes) -> (Estado, String) {
         Some(Ok(hecho)) => hecho,
     };
     let (n, escaneadas) = (hecho.paginas.len(), hecho.cuantas(Pagina::Escaneada));
-    if hecho.cuantas(Pagina::Digital) == 0 {
-        return fallo(if escaneadas > 0 { &Error::Escaneado } else { &Error::SinTexto });
+    if hecho.cuantas(Pagina::Digital) + escaneadas == 0 {
+        return fallo(&Error::SinTexto);
     }
     if ajustes::si_existe(a).destino(&e.ruta).is_none() {
         return ya_existe();
@@ -885,7 +885,8 @@ fn situacion(e: &Entrada, a: &Ajustes) -> (Estado, String) {
     }
     let mut t = paginas(n);
     if escaneadas > 0 {
-        t += &format!(" · {} que se {} como está{}", cuenta(escaneadas, "escaneada", "escaneadas"), if escaneadas == 1 { "queda" } else { "quedan" }, if escaneadas == 1 { "" } else { "n" });
+        let cuales = if escaneadas == n { "Escaneado".into() } else { cuenta(escaneadas, "escaneada", "escaneadas") };
+        t += &format!(" · {cuales}: se leerá el texto y habrá que revisarlo");
     }
     if e.clave.is_some() {
         t += " · Con contraseña";
@@ -898,12 +899,13 @@ fn situacion(e: &Entrada, a: &Ajustes) -> (Estado, String) {
 
 /// Qué se dice al terminar, si no hay ventana.
 fn parte(entradas: &[&Entrada], a: &Ajustes, cancelado: bool) -> Paso {
-    let (mut convertidos, mut firmados, mut ya, mut con_clave, mut resto) = (0, 0, 0, 0, 0);
+    let (mut convertidos, mut firmados, mut leidos, mut ya, mut con_clave, mut resto) = (0, 0, 0, 0, 0, 0);
     for e in entradas {
         match &e.hecho {
             Some(Hecho::Convertido(_, c)) => {
                 convertidos += 1;
                 firmados += usize::from(c.quitado.firmas > 0);
+                leidos += usize::from(c.reconocidas > 0);
             }
             Some(Hecho::YaExistia(_)) => ya += 1,
             Some(_) => resto += 1,
@@ -917,6 +919,7 @@ fn parte(entradas: &[&Entrada], a: &Ajustes, cancelado: bool) -> Paso {
     let partes: Vec<String> = [
         (convertidos, "PDF convertido", "PDF convertidos"),
         (firmados, "ha perdido la firma digital", "han perdido la firma digital"),
+        (leidos, "escaneado: revisa su texto", "escaneados: revisa su texto"),
         (ya, "ya tenía su PDF editable", "ya tenían su PDF editable"),
         (con_clave, "pide contraseña", "piden contraseña"),
         (resto, "sin convertir", "sin convertir"),
@@ -945,6 +948,11 @@ fn resultado(c: &Convertido) -> (Estado, String) {
             t += &format!(", sin {que}");
         }
     }
+    // El texto leído de una imagen puede tener errores
+    if c.reconocidas > 0 {
+        let cual = if c.reconocidas == c.paginas { ": estaba escaneado".into() } else { format!(" de {}", cuenta(c.reconocidas, "página escaneada", "páginas escaneadas")) };
+        t += &format!(", revisa el texto{cual}");
+    }
     t += &format!(" · {} · {}", paginas(c.paginas), cuenta(c.campos, "campo", "campos"));
     if c.escaneadas > 0 {
         t += &format!(" · {} sin convertir", cuenta(c.escaneadas, "página escaneada", "páginas escaneadas"));
@@ -952,7 +960,7 @@ fn resultado(c: &Convertido) -> (Estado, String) {
     if c.letras_fijas > 0 {
         t += &format!(" · {} de {} letras no se pueden editar", c.letras_fijas, c.letras);
     }
-    (if revisar || c.escaneadas > 0 { Estado::Revisar } else { Estado::Convertido }, t)
+    (if revisar || c.reconocidas + c.escaneadas > 0 { Estado::Revisar } else { Estado::Convertido }, t)
 }
 
 #[cfg(test)]
@@ -976,9 +984,9 @@ mod tests {
         assert_eq!(dice(&entrada(None)).0, Estado::Revisando);
         assert_eq!(dice(&con(&[(Digital, 12)], 0)), (Estado::Listo, "12 páginas".into()));
         assert_eq!(dice(&con(&[(Digital, 1)], 2)), (Estado::Firmado, "1 página · Firmado digitalmente".into()));
-        assert_eq!(dice(&con(&[(Digital, 1), (Escaneada, 1)], 0)), (Estado::Listo, "2 páginas · 1 escaneada que se queda como está".into()));
-        assert_eq!(dice(&con(&[(Digital, 1), (Escaneada, 2)], 0)).1, "3 páginas · 2 escaneadas que se quedan como están");
-        assert_eq!(dice(&con(&[(Escaneada, 2)], 0)).0, Estado::Escaneado);
+        assert_eq!(dice(&con(&[(Digital, 1), (Escaneada, 1)], 0)), (Estado::Listo, "2 páginas · 1 escaneada: se leerá el texto y habrá que revisarlo".into()));
+        assert_eq!(dice(&con(&[(Digital, 1), (Escaneada, 2)], 0)).1, "3 páginas · 2 escaneadas: se leerá el texto y habrá que revisarlo");
+        assert_eq!(dice(&con(&[(Escaneada, 2)], 0)), (Estado::Listo, "2 páginas · Escaneado: se leerá el texto y habrá que revisarlo".into()));
         assert_eq!(dice(&con(&[(Vacia, 2)], 0)).1, "No tiene texto que se pueda convertir en campos");
         assert_eq!(dice(&entrada(Some(Err(Error::Protegido)))).0, Estado::Protegido);
         assert_eq!(dice(&entrada(Some(Err(Error::NoEsPdf)))), (Estado::Error, "No es un PDF".into()));
@@ -1006,7 +1014,7 @@ mod tests {
         assert_eq!(dice(&[hecho(0)], false), ("Conversión terminada".into(), "1 PDF convertido".into(), true));
         let protegido = || entrada(Some(Err(Error::Protegido)));
         assert_eq!(
-            dice(&[hecho(0), hecho(1), protegido(), con(&[(Pagina::Escaneada, 1)], 0)], false),
+            dice(&[hecho(0), hecho(1), protegido(), entrada(Some(Err(Error::SinTexto)))], false),
             ("Conversión terminada".into(), "2 PDF convertidos · 1 ha perdido la firma digital · 1 pide contraseña · 1 sin convertir".into(), false)
         );
         assert_eq!(dice(&[protegido()], false), ("No se ha convertido ningún PDF".into(), "1 pide contraseña".into(), false));
@@ -1029,6 +1037,7 @@ mod tests {
             pdf: vec![],
             paginas: 1,
             escaneadas: 0,
+            reconocidas: 0,
             campos: 48,
             fidelidad: 0.999,
             campos_misma_letra: 48,
@@ -1048,5 +1057,9 @@ mod tests {
         assert_eq!(resultado(&c), (Estado::Revisar, "Convertido, revisar: se ve igual al 97,9 % · 1 página · 48 campos · 3 de 900 letras no se pueden editar".into()));
         let c = Convertido { fidelidad: 1.0, paginas: 3, escaneadas: 2, letras_fijas: 0, ..c };
         assert_eq!(resultado(&c), (Estado::Revisar, "Convertido · 3 páginas · 48 campos · 2 páginas escaneadas sin convertir".into()));
+        let c = Convertido { escaneadas: 0, reconocidas: 1, ..c };
+        assert_eq!(resultado(&c), (Estado::Revisar, "Convertido, revisa el texto de 1 página escaneada · 3 páginas · 48 campos".into()));
+        let c = Convertido { reconocidas: 3, ..c };
+        assert_eq!(resultado(&c), (Estado::Revisar, "Convertido, revisa el texto: estaba escaneado · 3 páginas · 48 campos".into()));
     }
 }

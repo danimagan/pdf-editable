@@ -7,7 +7,8 @@ use crate::lector::{Pagina, tipo_de_pagina};
 use crate::limpiar::{Copiados, Quitado, limpiar, olvidar};
 use crate::lineas::{Leidas, Linea, agrupar};
 use crate::tipografia::Catalogo;
-use crate::{Error, Limites, codigos};
+use crate::ocr::Reconocedor;
+use crate::{Error, Limites, codigos, escaneado, parecido};
 use lopdf::{Dictionary, Document, LoadOptions, Object, ObjectId};
 use lopdf::encryption::crypt_filters::{Aes256CryptFilter, CryptFilter};
 use lopdf::{EncryptionState, EncryptionVersion, Permissions};
@@ -32,8 +33,10 @@ pub struct Opciones<'a> {
 pub struct Convertido {
     pub pdf: Vec<u8>,
     pub paginas: usize,
-    /// Las que son solo una imagen: se quedan como estaban.
+    /// Las que son solo una imagen y se quedan como estaban: no se les ha encontrado texto, o no se puede reconocer.
     pub escaneadas: usize,
+    /// Las que eran solo una imagen y ya tienen campos, con el texto que se ha reconocido. Puede tener errores.
+    pub reconocidas: usize,
     pub campos: usize,
     /// Parte de lo dibujado que se ve igual que en el original, de 0 a 1, en la peor página.
     pub fidelidad: f64,
@@ -72,7 +75,16 @@ const ESCALA: f64 = 2.0;
 /// Parte de la tinta de un campo que puede cambiar. Por encima, ese texto se deja como estaba.
 const CAMBIO_MAXIMO: f64 = 0.04;
 
+/// Quien da el reconocedor de texto. Solo se le pide si hay páginas escaneadas.
+pub type DarReconocedor<'a> = &'a dyn Fn() -> Option<Arc<Reconocedor>>;
+
+/// Convierte un PDF. Las páginas escaneadas se quedan como están.
 pub fn convertir(pdfium: &Pdfium, catalogo: &Catalogo, datos: &[u8], op: &Opciones) -> Result<Convertido, Error> {
+    convertir_con(pdfium, catalogo, datos, op, &|| None)
+}
+
+/// Lo mismo, y reconoce el texto de las páginas escaneadas.
+pub fn convertir_con(pdfium: &Pdfium, catalogo: &Catalogo, datos: &[u8], op: &Opciones, reconocedor: DarReconocedor) -> Result<Convertido, Error> {
     let empezado = Instant::now();
     let original = crate::lector::abrir(pdfium, datos, op.clave)?;
     op.limites.comprobar(datos.len() as u64, original.pages().len() as usize)?;
@@ -82,7 +94,8 @@ pub fn convertir(pdfium: &Pdfium, catalogo: &Catalogo, datos: &[u8], op: &Opcion
     };
     let tipos: Vec<Pagina> = original.pages().iter().map(|p| tipo_de_pagina(&p)).collect();
     let escaneadas = tipos.iter().filter(|t| **t == Pagina::Escaneada).count();
-    if !tipos.contains(&Pagina::Digital) {
+    let reconocedor = if escaneadas > 0 { reconocedor() } else { None };
+    if !tipos.contains(&Pagina::Digital) && reconocedor.is_none() {
         return Err(if escaneadas > 0 { Error::Escaneado } else { Error::SinTexto });
     }
     let mut doc = match op.clave {
@@ -97,11 +110,24 @@ pub fn convertir(pdfium: &Pdfium, catalogo: &Catalogo, datos: &[u8], op: &Opcion
     let quitado = limpiar(&mut doc).map_err(|_| Error::PdfDanado)?;
 
     let mut paginas: Vec<Hoja> = Vec::new();
+    let caras = if reconocedor.is_some() { parecido::caras(catalogo) } else { Vec::new() };
+    let (mut papeles, mut en_papel) = (Vec::new(), Vec::new());
     for (i, &id) in ids.iter().enumerate() {
         a_tiempo()?;
         let pagina = original.pages().get(i as PdfPageIndex).map_err(|_| Error::PdfDanado)?;
+        if let Some(r) = reconocedor.as_ref().filter(|_| tipos[i] == Pagina::Escaneada && !caras.is_empty())
+            && let Some(p) = escaneado::leer(&pagina, r, &caras)?
+        {
+            papeles.push(p);
+            en_papel.push((i + 1, id));
+        }
         paginas.push(Hoja::leer(&doc, id, &pagina));
     }
+    let reconocidas = papeles.len();
+    for (_, id) in &en_papel {
+        escaneado::enderezar(&mut doc, *id).map_err(|_| Error::PdfDanado)?;
+    }
+    let letras_papel = escaneado::letras(&caras, &papeles);
 
     // Las letras que usa cada fuente en todo el documento y, de las que no están en el equipo, también su dibujo
     let mut letras = Letras::default();
@@ -120,7 +146,9 @@ pub fn convertir(pdfium: &Pdfium, catalogo: &Catalogo, datos: &[u8], op: &Opcion
         let mut nuevo = doc.clone();
         let mut fuentes = Incrustadas::new(&letras);
         let (mut todos, mut copiados) = (Vec::new(), Copiados::default());
-        for (i, h) in paginas.iter_mut().enumerate() {
+        todos.extend(escaneado::escribir(&mut nuevo, &caras, &papeles, &letras_papel, &en_papel, &mut fuentes).map_err(|_| Error::PdfDanado)?);
+        // De las páginas reconocidas ya no queda nada del original
+        for (i, h) in paginas.iter_mut().enumerate().filter(|(i, _)| !en_papel.iter().any(|p| p.0 == i + 1)) {
             let hechos = h.escribir(&mut nuevo, i + 1, catalogo, &mut fuentes, op.enlaces_editables, &mut copiados).map_err(|_| Error::PdfDanado)?;
             todos.extend(hechos);
         }
@@ -134,7 +162,7 @@ pub fn convertir(pdfium: &Pdfium, catalogo: &Catalogo, datos: &[u8], op: &Opcion
         let (mut fidelidad, mut malos) = (1.0f64, 0);
         {
             let hecho = crate::lector::abrir(pdfium, &pdf, None)?;
-            for (i, h) in paginas.iter_mut().enumerate() {
+            for (i, h) in paginas.iter_mut().enumerate().filter(|(i, _)| !en_papel.iter().any(|p| p.0 == i + 1)) {
                 a_tiempo()?;
                 let (f, m) = h.comparar(&original, &hecho, i as PdfPageIndex)?;
                 fidelidad = fidelidad.min(f);
@@ -152,12 +180,12 @@ pub fn convertir(pdfium: &Pdfium, catalogo: &Catalogo, datos: &[u8], op: &Opcion
         if let Some(c) = op.clave.filter(|c| op.mantener_clave && !c.is_empty()) {
             pdf = proteger(nuevo, c).ok_or(Error::PdfDanado)?;
         }
-        let letras = paginas.iter().map(Hoja::letras).sum();
+        let letras = paginas.iter().filter(|h| !en_papel.iter().any(|p| p.1 == h.id)).map(Hoja::letras).sum();
         let editables: usize = paginas.iter().map(|h| h.editables).sum();
         let campos_misma_letra = paginas.iter().flat_map(|h| &h.campos).filter(|(_, c)| c.misma_letra).count();
         let campos_completados = paginas.iter().flat_map(|h| &h.campos).filter(|(_, c)| c.completada).count();
-        let motivos = paginas.iter().fold(Motivos::default(), |m, h| h.motivos(m));
-        return Ok(Convertido { pdf, paginas: ids.len(), escaneadas, campos: n, campos_misma_letra, campos_completados, fidelidad, letras_fijas: letras - editables.min(letras), letras, motivos, quitado });
+        let motivos = paginas.iter().filter(|h| !en_papel.iter().any(|p| p.1 == h.id)).fold(Motivos::default(), |m, h| h.motivos(m));
+        return Ok(Convertido { pdf, paginas: ids.len(), escaneadas: escaneadas - reconocidas, reconocidas, campos: n, campos_misma_letra, campos_completados, fidelidad, letras_fijas: letras - editables.min(letras), letras, motivos, quitado });
     }
 }
 

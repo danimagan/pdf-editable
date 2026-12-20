@@ -99,6 +99,7 @@ const SIN_SERIFA: &[&str] = &[
 ];
 
 /// Una fuente lista para incrustar en un campo.
+#[derive(Clone)]
 pub struct Completa {
     pub ttf: Vec<u8>,
     /// Nombre PostScript real.

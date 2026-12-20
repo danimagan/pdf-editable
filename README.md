@@ -5,7 +5,7 @@
 [![Licencia MIT](https://img.shields.io/badge/licencia-MIT-green)](LICENSE)
 ![Windows 10 y 11](https://img.shields.io/badge/Windows-10%20%7C%2011%20(64%20bits)-0078D4)
 
-Aplicación para Windows que crea una copia de tus PDF con el texto editable, para **cambiarlo con un clic** en [Google Chrome](https://www.google.com/chrome/). En otros lectores, como [Adobe Acrobat Reader](https://www.adobe.com/es/acrobat/pdf-reader.html), los campos pueden verse distintos.
+Aplicación para Windows que crea una copia de tus PDF, digitales o escaneados, con el texto editable, para **cambiarlo con un clic**. Lo mejor es hacerlo en su propio **editor de campos**. También se puede en [Google Chrome](https://www.google.com/chrome/); en otros lectores, como [Adobe Acrobat Reader](https://www.adobe.com/es/acrobat/pdf-reader.html), los campos pueden verse distintos.
 
 ## 📥 Descargar
 
@@ -13,8 +13,8 @@ Para Windows 10 (versión 1703 o posterior) y Windows 11, de 64 bits. Pulsa un b
 
 | Descarga | Para quién | Versiones nuevas |
 |---|---|---|
-| [![Instalador 1.0.0 para Windows](https://img.shields.io/badge/Windows-Instalador%201.0.0-0078D4?style=for-the-badge)](https://github.com/danimagan/pdf-editable/releases/download/v1.0.0/pdf-editable-1.0.0-windows-x64-instalador.exe) | La mayoría. Ábrelo y sigue los pasos: no pide permisos de administrador | Avisa y, si pulsas **Actualizar**, se actualiza sola |
-| [![Portable 1.0.0 para Windows](https://img.shields.io/badge/Windows-Portable%201.0.0%20(.zip)-5C2D91?style=for-the-badge)](https://github.com/danimagan/pdf-editable/releases/download/v1.0.0/pdf-editable-1.0.0-windows-x64-portable.zip) | Quien prefiera no instalar nada. Descomprime el `.zip` y abre `pdf-editable-app.exe` | Avisa, pero hay que descargarlas a mano |
+| [![Instalador 2.0.0 para Windows](https://img.shields.io/badge/Windows-Instalador%202.0.0-0078D4?style=for-the-badge)](https://github.com/danimagan/pdf-editable/releases/download/v2.0.0/pdf-editable-2.0.0-windows-x64-instalador.exe) | La mayoría. Ábrelo y sigue los pasos: no pide permisos de administrador | Avisa y, si pulsas **Actualizar**, se actualiza sola |
+| [![Portable 2.0.0 para Windows](https://img.shields.io/badge/Windows-Portable%202.0.0%20(.zip)-5C2D91?style=for-the-badge)](https://github.com/danimagan/pdf-editable/releases/download/v2.0.0/pdf-editable-2.0.0-windows-x64-portable.zip) | Quien prefiera no instalar nada. Descomprime el `.zip` y abre `pdf-editable-app.exe` | Avisa, pero hay que descargarlas a mano |
 
 El instalador ofrece dos casillas opcionales: un icono en el escritorio y la orden `pdf-editable` en cualquier terminal. Las novedades y los demás archivos están en la [página de la última versión](https://github.com/danimagan/pdf-editable/releases/latest).
 
@@ -26,7 +26,7 @@ El instalador ofrece dos casillas opcionales: un icono en el escritorio y la ord
 
 | | |
 |---|---|
-| **Entrada** | Uno o varios PDF, o una carpeta entera. Solo digitales: los escaneados todavía no se convierten |
+| **Entrada** | Uno o varios PDF, o una carpeta entera. Digitales o escaneados |
 | **Idiomas de los documentos** | Español y catalán |
 | **Resultado** | `recibo.pdf` → `recibo-editable.pdf`, en la misma carpeta. El original no se modifica |
 | **Edición** | Cada línea de texto es un campo de formulario, que crece hasta el texto vecino o el borde de su recuadro. El texto justificado conserva su espaciado |
@@ -41,6 +41,10 @@ El instalador ofrece dos casillas opcionales: un icono en el escritorio y la ord
 5. **Abrir** muestra el PDF editable y **Editar** lo abre en el editor de campos, donde se cambian el texto, la letra y los colores, y se mueven, estiran, copian o borran los campos.
 6. Para volver a ellos, pulsa **Ya convertidos** en Inicio: salen todos los convertidos desde que abriste la aplicación. La lista se vacía al cerrarla; los PDF siguen en su carpeta.
 
+> 💡 **Consejo**
+>
+> Para cambiar un PDF convertido, usa el editor de campos de PDF Editable, con el botón **Editar**: es donde mejor resultado da, por encima de los lectores de PDF.
+
 Para **copiar campos** en el editor, elige uno o varios y pulsa **Copiar** (`Ctrl+C`). Con **Pegar** (`Ctrl+V`), la copia sale en la página que estás viendo, la misma u otra del mismo PDF:
 
 - **La copia es un campo nuevo e independiente**, con el mismo texto y aspecto. Queda elegida y algo apartada del original, para que la lleves a su sitio. Se deshace como lo demás.
@@ -53,7 +57,8 @@ Para **copiar campos** en el editor, elige uno o varios y pulsa **Copiar** (`Ctr
 | 📚 Más de 30 páginas | Se convierte si pulsas **Convertir igualmente** |
 | ✍️ Firmado digitalmente | Se convierte, pero la copia pierde la firma |
 | 📄 Ya tiene su editable | Se deja como está |
-| 🖼️ Escaneado o sin texto | No se convierte |
+| 🖼️ Escaneado | Se lee el texto de la imagen y se convierte. Tarda 2 o 3 segundos por página. Puede haber errores de lectura: el resumen lo marca en amarillo para que lo revises |
+| 📃 Sin texto | No se convierte |
 
 En **Configuración** se cambian el límite de páginas, qué hacer con los enlaces, la contraseña y los editables que ya existen, si se incluyen las subcarpetas, el tema y el tamaño del texto, entre otras cosas.
 
@@ -77,8 +82,8 @@ Al activarlo aparece **Al usar el menú contextual**, donde puedes elegir **Conv
 | Aplicación con ventana, editor de campos, menú contextual y segundo plano | ✅ Hecha |
 | Seguridad: proceso aislado, pruebas con PDF deformados y una revisión propia | ✅ Hecha |
 | Actualizaciones firmadas | ✅ Hecha |
-| Publicación de la versión 1.0.0, con instalador y portable | ✅ Hecha |
-| PDF escaneados | ⚪ Más adelante |
+| Publicación, con instalador y portable | ✅ Hecha |
+| PDF escaneados, desde la versión 2.0.0 | ✅ Hecha |
 
 ## 📏 Límites que conviene saber
 
@@ -87,7 +92,10 @@ Al activarlo aparece **Al usar el menú contextual**, donde puedes elegir **Conv
 - **Columnas alineadas a la derecha:** los importes y otros textos así crecen hacia la izquierda.
 - **Símbolos:** los que no se podrían volver a escribir se quedan fijos; el resto de la línea sí se edita.
 - **Enlaces (web, correo, teléfono):** se editan o se borran como cualquier otro texto, pero en el editable ya no abren nada. El subrayado se conserva.
-- **Escaneados:** todavía no se convierten: la aplicación avisa y no crea ningún archivo. Si solo lo son algunas páginas, esas se quedan como están y se convierte el resto. Quedan para una versión posterior.
+- **Escaneados:** el texto se lee de la imagen y puede salir alguna letra o cifra equivocada. Compara con el original los importes, las fechas y los números.
+  - **Antes de editar,** cada campo enseña las letras del papel. Al cambiarlo, se escribe con la letra más parecida de las instaladas en el equipo, que no siempre es la misma.
+  - **La página sale derecha,** aunque se escaneara torcida.
+  - **Lo que no parece texto impreso,** como firmas a mano y logotipos, se queda en la imagen, sin editar.
 - **PDF firmados digitalmente:** la copia editable pierde la firma y no vale como documento firmado. El original la conserva.
 
 ## 🔒 Seguridad
@@ -97,13 +105,13 @@ Un PDF puede venir manipulado para atacar al programa que lo abre. Por eso, tant
 | Ese proceso | |
 |---|---|
 | ❌ No puede | Conectarse a internet, ver ni cambiar tus archivos, abrir otros programas, ni entrar en la aplicación o en otro proceso como él |
-| ✅ Puede | Trabajar con el PDF y las fuentes que le da la aplicación, y leer archivos comunes de Windows, como las fuentes del sistema. También, copiar lo que hay en la pantalla (ver el aviso de abajo) |
+| ✅ Puede | Trabajar con el PDF, las fuentes y los modelos de lectura que le da la aplicación, y leer archivos comunes de Windows, como las fuentes del sistema. También, copiar lo que hay en la pantalla (ver el aviso de abajo) |
 | ⏱️ Tiene un tope | 2 GB de memoria y un tiempo máximo |
 
 - **Siempre activo:** si Windows no deja crear ese proceso, el PDF no se abre.
 - **Al convertir:** el editable sale sin JavaScript, adjuntos ni acciones peligrosas, como abrir programas. Antes de guardarlo, otro proceso aislado nuevo, que no ha visto el original, repite la limpieza. Añade entre 10 y 30 milésimas de segundo por PDF.
 - **Al guardar desde el editor:** esa misma limpieza es opcional y viene apagada. Se activa en **Configuración**.
-- **Sin copias ocultas del texto que se edita:** el editable no las lleva, ni en textos alternativos, ni en miniaturas, ni en los dibujos originales, ni en datos internos de otros programas. Al cambiar un texto en el editor de campos y guardar, el de antes desaparece del archivo.
+- **Sin copias ocultas del texto que se edita:** el editable no las lleva, ni en textos alternativos, ni en miniaturas, ni en los dibujos originales, ni en datos internos de otros programas, ni en el texto invisible que añaden algunos escáneres. Al cambiar un texto en el editor de campos y guardar, el de antes desaparece del archivo.
   - **Lo que se conserva:** las descripciones de las imágenes, el título del documento y los marcadores. Si repiten un dato que has cambiado, ahí sigue el de antes.
   - **Si lo cambias con otro programa,** también [Chrome](https://www.google.com/chrome/), depende de él: puede guardar a su manera lo anterior.
 - **Conexión a internet:** la aplicación solo se conecta para buscar en GitHub si hay una versión nueva y descargarla si lo pides. Busca al abrirse, una vez al día como mucho, y no envía nada tuyo ni de tus documentos. La búsqueda al abrir se desactiva en **Configuración › Aplicación**, donde también está **Buscar ahora**.
@@ -148,7 +156,7 @@ En Windows, desde [Git Bash](https://github.com/git-for-windows/git), con [Rust]
 ```bash
 git clone https://github.com/danimagan/pdf-editable && cd pdf-editable
 git config core.hooksPath herramientas/git-hooks   # control de privacidad en cada commit y push
-herramientas/recursos.sh win-x64                   # descarga PDFium y comprueba su SHA-256
+herramientas/recursos.sh win-x64                   # descarga PDFium y los modelos de PaddleOCR, y comprueba su SHA-256
 cargo test --workspace
 ```
 
@@ -196,7 +204,7 @@ Parte de lo que responde:
 
 ```text
 contrato-es.pdf: convertido, 2 páginas, 53 campos, fidelidad 100.0 %
-contrato-escaneado-es.pdf: está escaneado, y los PDF escaneados todavía no se pueden convertir
+contrato-escaneado-es.pdf: convertido, 2 páginas, 37 campos, 2 páginas escaneadas con texto leído: revísalo
 largo-31-paginas-es.pdf: el PDF supera el límite de páginas
 nomina-es.pdf: convertido, 1 página, 51 campos, fidelidad 99.9 %
 nomina-firmada-es.pdf: convertido, 1 página, 51 campos, fidelidad 99.9 %, sin la firma digital
@@ -214,8 +222,9 @@ nomina-protegida-es.pdf: el PDF está protegido con contraseña
 
 Con `--help` salen todas.
 
-- **Fidelidad:** cada conversión se compara con el original, dibujando los dos con [PDFium](https://pdfium.googlesource.com/pdfium/). El porcentaje es el de la página que peor sale. Si un campo no se ve igual, ese texto se deja como estaba, sin editar. Si quedan letras sin poder editarse, la respuesta dice cuántas.
-- **Escaneados y PDF sin texto:** dan error y no crean ningún archivo. Si solo algunas páginas son escaneadas, la respuesta dice cuántas quedan sin convertir.
+- **Fidelidad:** cada conversión se compara con el original, dibujando los dos con [PDFium](https://pdfium.googlesource.com/pdfium/). El porcentaje es el de la página que peor sale. Si un campo no se ve igual, ese texto se deja como estaba, sin editar. Si quedan letras sin poder editarse, la respuesta dice cuántas. Las páginas escaneadas no se comparan, porque salen enderezadas.
+- **Escaneados:** la respuesta dice en cuántas páginas se ha leído el texto de la imagen, para que lo revises, y cuántas quedan sin convertir porque no se ha encontrado ninguno.
+- **PDF sin texto:** dan error y no crean ningún archivo.
 - **Contraseña:** si el PDF la pide para abrirse, el editable conserva la misma, salvo con `--quitar-clave`.
 
 ## 🧩 Bibliotecas
@@ -224,10 +233,12 @@ Con `--help` salen todas.
 |---|---|
 | [PDFium](https://pdfium.googlesource.com/pdfium/) | Leer el texto y dibujar las páginas. `recursos.sh` baja las compilaciones de [pdfium-binaries](https://github.com/bblanchon/pdfium-binaries) |
 | [pdfium-render](https://github.com/ajrcarey/pdfium-render) | Usar [PDFium](https://pdfium.googlesource.com/pdfium/) desde [Rust](https://github.com/rust-lang/rust) |
+| [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) | Leer el texto de los escaneados, con sus modelos PP-OCRv5. `recursos.sh` los baja de [su página oficial](https://huggingface.co/PaddlePaddle) |
+| [tract](https://github.com/sonos/tract) | Ejecutar esos modelos dentro de la aplicación, sin internet |
 | [lopdf](https://github.com/J-F-Liu/lopdf) | Escribir el PDF nuevo |
 | [skrifa](https://github.com/googlefonts/fontations) | Leer las fuentes |
 | [write-fonts](https://github.com/googlefonts/fontations) y [kurbo](https://github.com/linebender/kurbo) | Completar las fuentes que el PDF trae recortadas |
-| [image](https://github.com/image-rs/image) | Comparar el dibujo del original y el del editable |
+| [image](https://github.com/image-rs/image) | Comparar el dibujo del original y el del editable, y guardar las imágenes de los escaneados |
 | [getrandom](https://github.com/rust-random/getrandom) | Generar las claves de cifrado |
 | [windows-sys](https://github.com/microsoft/windows-rs) | Crear en Windows el proceso aislado, abrir archivos con su programa, leer el tamaño del texto, poner el menú contextual y avisar al terminar |
 | [serde](https://github.com/serde-rs/serde) y [postcard](https://github.com/jamesmunns/postcard) | Pasar datos entre la aplicación y ese proceso |

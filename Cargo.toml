@@ -4,7 +4,7 @@ members = ["crates/nucleo", "crates/aislado", "crates/cli", "crates/app"]
 exclude = ["prototipos"]
 
 [workspace.package]
-version = "1.0.0"
+version = "2.0.0"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/danimagan/pdf-editable"
@@ -17,9 +17,48 @@ strip = true
 panic = "abort"
 opt-level = 3
 
+# De lo que lee lo escaneado, esto solo prepara los modelos: no influye en la velocidad y ocupa mucho
+[profile.release.package.tract-onnx]
+opt-level = "z"
+[profile.release.package.tract-onnx-opl]
+opt-level = "z"
+[profile.release.package.tract-hir]
+opt-level = "z"
+[profile.release.package.tract-nnef]
+opt-level = "z"
+[profile.release.package.tract-extra]
+opt-level = "z"
+
 # Para las mediciones: un fallo en un documento no corta los demás
 [profile.medir]
 inherits = "release"
 panic = "unwind"
 lto = false
 codegen-units = 16
+
+# Leer lo escaneado sin optimizar tarda diez veces más: en las pruebas se optimiza solo lo que lee. Las sumas que se
+# desbordan se siguen viendo
+[profile.dev.package.nucleo]
+opt-level = 2
+[profile.dev.package.tract-core]
+opt-level = 2
+[profile.dev.package.tract-data]
+opt-level = 2
+[profile.dev.package.tract-extra]
+opt-level = 2
+[profile.dev.package.tract-hir]
+opt-level = 2
+[profile.dev.package.tract-linalg]
+opt-level = 2
+[profile.dev.package.tract-nnef]
+opt-level = 2
+[profile.dev.package.tract-onnx]
+opt-level = 2
+[profile.dev.package.tract-onnx-opl]
+opt-level = 2
+[profile.dev.package.image]
+opt-level = 2
+[profile.dev.package.ndarray]
+opt-level = 2
+[profile.dev.package.matrixmultiply]
+opt-level = 2

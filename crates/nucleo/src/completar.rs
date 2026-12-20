@@ -183,7 +183,7 @@ fn fiable(c: char, p: &BezPath, muestra: &Muestra) -> bool {
 }
 
 /// Las letras de una fuente, en milésimas por `escala`.
-fn dibujos(ttf: &[u8], escala: f64) -> Option<Contornos> {
+pub fn dibujos(ttf: &[u8], escala: f64) -> Option<Contornos> {
     struct Pluma(BezPath);
     impl OutlinePen for Pluma {
         fn move_to(&mut self, x: f32, y: f32) {

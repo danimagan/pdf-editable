@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Reúne en recursos/LICENCIAS-DE-TERCEROS.txt las licencias de lo que va dentro de la app: las bibliotecas de Rust que
-se usan en Windows y PDFium. Antes hay que descargar PDFium con recursos.sh win-x64.
+se usan en Windows, PDFium y los modelos de PaddleOCR. Antes hay que descargarlos con recursos.sh win-x64.
 """
 import json
 import pathlib
@@ -33,6 +33,7 @@ def main():
     pdfium = RAIZ / "recursos/win-x64"
     cuales = [("PDFium", "https://pdfium.googlesource.com/pdfium/", [*textos(pdfium), *(
         f"{f.stem}\n\n{f.read_text('utf-8', 'replace').strip()}" for f in sorted((pdfium / "licenses").iterdir()))]),
+             ("PaddleOCR, modelos PP-OCRv5 (Apache-2.0)", "https://github.com/PaddlePaddle/PaddleOCR", [(pdfium / "PaddleOCR-LICENSE").read_text("utf-8").strip()]),
              ("Rust, biblioteca estándar (MIT OR Apache-2.0)", "https://github.com/rust-lang/rust", [])]
     for p in bibliotecas():
         web = p["repository"] or p["homepage"] or f"https://crates.io/crates/{p['name']}"

@@ -23,8 +23,9 @@ fn convierte_los_documentos_inventados() {
     assert!(linea("falso.pdf").contains("no es un PDF"), "{dicho}");
     assert!(linea("nomina-firmada-es.pdf").contains("sin la firma digital"), "{dicho}");
     for n in ["contrato-escaneado-es", "rebut-escanejat-ca"] {
-        assert!(linea(&format!("{n}.pdf")).contains("está escaneado"), "{dicho}");
-        assert!(!carpeta.join(format!("{n}-editable.pdf")).exists());
+        let l = linea(&format!("{n}.pdf"));
+        assert!(l.starts_with("convertido") && l.contains("con texto leído: revísalo") && !l.contains("fidelidad"), "{l}");
+        assert!(std::fs::read(carpeta.join(format!("{n}-editable.pdf"))).unwrap().starts_with(b"%PDF-"));
     }
     for n in ["contrato-es", "nomina-es", "rebut-ca"] {
         let l = linea(&format!("{n}.pdf"));

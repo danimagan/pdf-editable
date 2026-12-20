@@ -18,7 +18,9 @@ $Version = (Select-String -Path (Join-Path $Raiz 'Cargo.toml') -Pattern '^versio
 
 $Archivos = "$Bin\pdf-editable-app.exe", "$Bin\pdf-editable.exe", "$Raiz\recursos\win-x64\pdfium.dll", "$Raiz\LICENSE",
             "$Raiz\recursos\LICENCIAS-DE-TERCEROS.txt"
-foreach ($f in $Archivos) { if (-not (Test-Path $f)) { throw "Falta $f" } }
+# Los modelos que leen lo escaneado, en su carpeta, junto a pdfium.dll
+$Modelos = 'detectar.onnx', 'leer.onnx', 'leer.yml' | ForEach-Object { "$Raiz\recursos\win-x64\ocr\$_" }
+foreach ($f in $Archivos + $Modelos) { if (-not (Test-Path $f)) { throw "Falta $f" } }
 # Lo dibuja crates\app\build.rs al compilar
 $Icono = Get-ChildItem "$Bin\build" -Recurse -Filter 'pdf-editable.ico' | Sort-Object LastWriteTime | Select-Object -Last 1
 if (-not $Icono) { throw 'Falta pdf-editable.ico: compila antes la app para Windows' }
@@ -31,6 +33,8 @@ if (Test-Path $Obra) { Remove-Item -Recurse -Force $Obra }
 New-Item -ItemType Directory -Force $App | Out-Null
 Get-ChildItem $Dist -Filter 'pdf-editable-*-windows-x64-*' | Remove-Item -Force
 Copy-Item $Archivos $App
+New-Item -ItemType Directory "$App\ocr" | Out-Null
+Copy-Item $Modelos "$App\ocr"
 
 Set-Content -NoNewline -Encoding ascii "$App\instalacion" 'portable'
 Add-Type -AssemblyName System.IO.Compression.FileSystem

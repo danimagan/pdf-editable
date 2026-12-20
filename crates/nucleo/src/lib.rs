@@ -11,16 +11,20 @@ mod completar;
 mod contenido;
 mod convertir;
 mod escribir;
+mod escaneado;
 mod estandar;
 pub mod lector;
 mod limpiar;
 mod lineas;
+mod ocr;
+mod parecido;
 mod tipografia;
 
 pub use ajustar::{Cambio, Cambios, Editor, LADO_MINIMO, Puesto};
 pub use aspecto::{Alineacion, Aspecto, Letra, Rgb};
 pub use archivos::{SiExiste, es_pdf, escribir_seguro, expandir, ruta_editable};
-pub use convertir::{Convertido, Motivos, Opciones, convertir};
+pub use convertir::{Convertido, DarReconocedor, Motivos, Opciones, convertir, convertir_con};
+pub use ocr::{Modelos, Reconocedor};
 pub use limpiar::Quitado;
 pub use lector::{Analisis, Pagina, analizar, buscar_pdfium, cargar_pdfium, enlazar_pdfium};
 pub use pdfium_render::prelude::Pdfium;
@@ -45,7 +49,7 @@ pub enum Error {
     Cancelado,
     /// El PDF supera uno de los límites de la configuración.
     Limite(Limite),
-    /// Solo hay páginas escaneadas: hace falta reconocer el texto, y eso aún no se hace.
+    /// Solo hay páginas escaneadas y faltan los modelos que reconocen su texto.
     Escaneado,
     /// No hay nada que convertir en campos.
     SinTexto,
@@ -83,7 +87,7 @@ impl std::fmt::Display for Error {
             Error::Limite(Limite::Tamano) => write!(f, "el PDF supera el límite de tamaño"),
             Error::Limite(Limite::Paginas) => write!(f, "el PDF supera el límite de páginas"),
             Error::Limite(Limite::Tiempo) => write!(f, "se supera el límite de tiempo"),
-            Error::Escaneado => write!(f, "está escaneado, y los PDF escaneados todavía no se pueden convertir"),
+            Error::Escaneado => write!(f, "está escaneado, y faltan los archivos que reconocen el texto"),
             Error::SinTexto => write!(f, "no tiene texto que se pueda convertir en campos"),
             Error::Detenido => write!(f, "el PDF ha hecho fallar el proceso que lo lee"),
             Error::SinAislar => write!(f, "no se ha podido crear el proceso aislado y, sin él, no se abre ningún PDF"),

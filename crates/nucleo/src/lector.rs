@@ -95,7 +95,8 @@ fn firmas(datos: &[u8], clave: Option<&str>) -> usize {
 }
 
 pub(crate) fn tipo_de_pagina(p: &PdfPage) -> Pagina {
-    let letras = p.text().map(|t| t.all().chars().filter(|c| c.is_alphanumeric()).count()).unwrap_or(0);
+    let texto = p.text();
+    let letras = texto.as_ref().map(|t| t.all().chars().filter(|c| c.is_alphanumeric()).count()).unwrap_or(0);
     let area = p.width().value * p.height().value;
     // Un escaneo puede venir cortado en tiras: se suman todas
     let imagenes: f32 = p
@@ -105,7 +106,12 @@ pub(crate) fn tipo_de_pagina(p: &PdfPage) -> Pagina {
         .filter_map(|o| o.bounds().ok())
         .map(|b| b.width().value * b.height().value)
         .sum();
-    if letras < LETRAS_MINIMAS && imagenes > area * CUBIERTA {
+    // Muchos escáneres ponen, invisible, el texto que han reconocido: la página sigue siendo una imagen
+    let a_la_vista = || {
+        let se_ve = |c: &PdfPageTextChar| !matches!(c.render_mode(), Ok(PdfPageTextRenderMode::Invisible | PdfPageTextRenderMode::InvisibleClipping));
+        texto.as_ref().map(|t| t.chars().iter().filter(|c| c.unicode_char().is_some_and(char::is_alphanumeric) && se_ve(c)).take(LETRAS_MINIMAS).count()).unwrap_or(0)
+    };
+    if imagenes > area * CUBIERTA && (letras < LETRAS_MINIMAS || a_la_vista() < LETRAS_MINIMAS) {
         Pagina::Escaneada
     } else if letras > 0 {
         Pagina::Digital

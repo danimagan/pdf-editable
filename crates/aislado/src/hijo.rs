@@ -2,10 +2,10 @@
 
 use crate::mensajes::{Canal, Letra, Orden, Respuesta};
 use crate::sistema;
-use nucleo::{Catalogo, Editor, Error, Medidas, Opciones, Pdfium, Prestamista};
+use nucleo::{Catalogo, Editor, Error, Medidas, Modelos, Opciones, Pdfium, Prestamista, Reconocedor};
 use std::sync::{Arc, Mutex};
 
-/// Pide las fuentes al programa: este proceso no puede leer archivos.
+/// Pide las fuentes y los modelos al programa: este proceso no puede leer archivos.
 struct Fuentes(Arc<Mutex<Canal>>);
 
 impl Fuentes {
@@ -13,6 +13,16 @@ impl Fuentes {
         let mut c = self.0.lock().ok()?;
         c.enviar(&r, &[]).ok()?;
         c.recibir().ok()
+    }
+
+    fn reconocedor(&self) -> Option<Arc<Reconocedor>> {
+        let (Orden::Modelos(Some([a, b, c])), mut datos) = self.pedir(Respuesta::PideModelos)? else { return None };
+        if a.checked_add(b)?.checked_add(c)? != datos.len() {
+            return None;
+        }
+        let alfabeto = datos.split_off(a + b);
+        let leer = datos.split_off(a);
+        Reconocedor::nuevo(&Modelos { detectar: datos, leer, alfabeto }).map(Arc::new)
     }
 }
 
@@ -54,7 +64,7 @@ pub fn atender() {
                 t.catalogo = Catalogo::prestado(lista, Box::new(Fuentes(canal.clone())));
                 (Respuesta::Listo, Vec::new())
             }
-            orden => t.hacer(orden, &datos).unwrap_or_else(|e| (Respuesta::Error(e), Vec::new())),
+            orden => t.hacer(orden, &datos, &Fuentes(canal.clone())).unwrap_or_else(|e| (Respuesta::Error(e), Vec::new())),
         };
         if canal.lock().unwrap().enviar(&respuesta, &datos).is_err() {
             break;
@@ -63,7 +73,7 @@ pub fn atender() {
 }
 
 impl Trabajo {
-    fn hacer(&mut self, orden: Orden, datos: &[u8]) -> Result<(Respuesta, Vec<u8>), Error> {
+    fn hacer(&mut self, orden: Orden, datos: &[u8], fuera: &Fuentes) -> Result<(Respuesta, Vec<u8>), Error> {
         let pdfium = self.pdfium.as_ref().ok_or(Error::SinPdfium);
         let editor = self.editor.as_mut().ok_or(Error::Detenido);
         let solo = |r: Respuesta| Ok((r, Vec::new()));
@@ -75,7 +85,7 @@ impl Trabajo {
             Orden::Analizar { clave } => solo(Respuesta::Analisis(nucleo::analizar(pdfium?, datos, clave.as_deref())?)),
             Orden::Convertir { clave, mantener_clave, limites, enlaces_editables } => {
                 let op = Opciones { clave: clave.as_deref(), mantener_clave, limites, enlaces_editables };
-                let mut c = nucleo::convertir(pdfium?, &self.catalogo, datos, &op)?;
+                let mut c = nucleo::convertir_con(pdfium?, &self.catalogo, datos, &op, &|| fuera.reconocedor())?;
                 let pdf = std::mem::take(&mut c.pdf);
                 Ok((Respuesta::Convertido(c), pdf))
             }
@@ -107,7 +117,7 @@ impl Trabajo {
             }
             Orden::Guardar { cambios, limpio } => Ok((Respuesta::Guardado, editor?.guardar(&cambios, limpio)?)),
             // Solo contestan a lo que se pide, y eso se lee en otro sitio
-            Orden::Fuentes(_) | Orden::Fuente(_) | Orden::Medidas(_) => Err(Error::Detenido),
+            Orden::Fuentes(_) | Orden::Fuente(_) | Orden::Medidas(_) | Orden::Modelos(_) => Err(Error::Detenido),
         }
     }
 }

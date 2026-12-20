@@ -1,6 +1,6 @@
 # 🧭 PDF Editable: instrucciones para Claude Code
 
-App para Windows 10 y 11 (64 bits), en [Rust](https://github.com/rust-lang/rust), que convierte PDF digitales en español o catalán en PDF con el texto editable: cada línea, un campo de formulario. Se usa con ventana o desde la terminal. La primera versión publicada es la 1.0.0. Los escaneados se detectan y dan error, sin crear archivo: quedan para una versión posterior. El estado por fases está en `README.md`.
+App para Windows 10 y 11 (64 bits), en [Rust](https://github.com/rust-lang/rust), que convierte PDF digitales o escaneados, en español o catalán, en PDF con el texto editable: cada línea, un campo de formulario. Se usa con ventana o desde la terminal. Los escaneados, desde la 2.0.0, se leen con [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR). El estado por fases está en `README.md`.
 
 | Ruta | Qué es |
 |---|---|
@@ -19,6 +19,9 @@ App para Windows 10 y 11 (64 bits), en [Rust](https://github.com/rust-lang/rust)
 | `archivos.rs` | Qué archivos se convierten, nombre del resultado y escritura segura |
 | `lector.rs` | Lectura y análisis con [PDFium](https://pdfium.googlesource.com/pdfium/) |
 | `convertir.rs` | La conversión entera, la comparación con el original y el cifrado |
+| `ocr.rs` | Lee el texto de una imagen con los modelos de [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) y [tract](https://github.com/sonos/tract). Endereza la página |
+| `escaneado.rs` | Las páginas escaneadas: borra las letras del papel y pone un campo por renglón, que enseña su recorte hasta que se edita. Conserva notas y firmas, también en hojas giradas |
+| `parecido.rs` | Qué letra, estilo y tamaño se parece más a cada renglón escaneado: lo dibuja con cada una y lo compara con la tinta. Decide mirando todo el documento |
 | `limpiar.rs` | Quita JavaScript, adjuntos, acciones peligrosas, XFA y la firma digital. También las copias ocultas del texto que pasa a los campos (`olvidar`) |
 | `contenido.rs` | Órdenes de dibujo: dónde cae cada letra y cómo quitarla sin mover lo demás |
 | `codigos.rs` | Fuentes del PDF: letras, anchos y caracteres |
@@ -34,7 +37,7 @@ App para Windows 10 y 11 (64 bits), en [Rust](https://github.com/rust-lang/rust)
 |---|---|
 | `lib.rs` | `Taller` (ejecutable y [PDFium](https://pdfium.googlesource.com/pdfium/) que se usan) y `si_soy_el_aislado`, lo primero de cada `main` |
 | `mensajes.rs` | Lo que se dicen los dos procesos |
-| `hijo.rs` | Dentro: atiende las órdenes y pide las fuentes |
+| `hijo.rs` | Dentro: atiende las órdenes y pide las fuentes y, si hay páginas escaneadas, los modelos |
 | `proceso.rs` | Fuera: lanza el proceso, le da órdenes y lo cierra si se pasa de tiempo. Al convertir, otro nuevo repasa el resultado (`repasar`) |
 | `editor.rs` | El editor de campos, con la misma forma que el de `nucleo` |
 | `windows.rs` | El aislamiento: AppContainer estricto (LPAC), sin red ni archivos, con 2 GB de memoria como mucho. Solo lo pueden abrir el sistema y el usuario |
@@ -60,12 +63,14 @@ App para Windows 10 y 11 (64 bits), en [Rust](https://github.com/rust-lang/rust)
 [WSL](https://github.com/microsoft/WSL) es solo el equipo de desarrollo: ahí las pruebas usan el [PDFium](https://pdfium.googlesource.com/pdfium/) de `herramientas/recursos.sh linux-x64`. En Windows ([Git Bash](https://github.com/git-for-windows/git)) y en la CI, el de `win-x64`.
 
 ```bash
-herramientas/recursos.sh linux-x64        # PDFium, necesario para las pruebas
+herramientas/recursos.sh linux-x64        # PDFium y modelos de PaddleOCR, necesarios para las pruebas
 cargo test --locked --workspace
 cargo clippy --locked --workspace --all-targets -- -D warnings
 cargo run --release -p pdf-editable -- --pdfium recursos/linux-x64 --fuentes /usr/share/fonts <copia de tests/corpus>
 PDF_EDITABLE_PDFIUM=recursos/linux-x64 FUENTES=/usr/share/fonts cargo run --release -p nucleo --example medir -- <pdf>...
 CARGO_PROFILE_MEDIR_OVERFLOW_CHECKS=true CARGO_PROFILE_MEDIR_DEBUG_ASSERTIONS=true SEMILLA=2 DEFORMADOS=3000 cargo test --profile medir -p nucleo --test deformados   # tanda larga de PDF deformados
+FUENTES=/mnt/c/Windows/Fonts PDF_EDITABLE_PDFIUM=$PWD/recursos/linux-x64 cargo test --release -p nucleo --lib -- --include-ignored --nocapture acierta_la   # cuánto acierta la letra de los escaneados
+PDF_EDITABLE_PDFIUM=recursos/linux-x64 cargo run --release -p nucleo --example ocr   # cuántas palabras se leen bien
 python3 -I herramientas/control_privacidad.py indice   # también: historial, probar
 herramientas/crear-corpus.sh              # solo si cambia el corpus
 ```
@@ -75,7 +80,9 @@ herramientas/crear-corpus.sh              # solo si cambia el corpus
 - **Reescribir los campos:** `crates/nucleo/tests/lector/mod.rs` hace con [PDFium](https://pdfium.googlesource.com/pdfium/) lo que quien edita en [Chrome](https://www.google.com/chrome/) (pulsa en cada campo, borra, vuelve a escribir lo mismo y sale) y mide cuánto se mueve el texto. Lo usan `medir` y `crates/nucleo/tests/corpus.rs`, que falla si se mueve más de lo permitido.
 - **PDF deformados:** `crates/nucleo/tests/deformados.rs` estropea los PDF inventados de muchas formas, siempre las mismas porque salen de una semilla (`SEMILLA=<n>` las cambia y `DEFORMADOS=<n>`, cuántos se prueban: 120 de fábrica), y falla si alguno cierra el programa o tarda más de 20 segundos. Las tandas largas, con `--profile medir` y las dos variables `CARGO_PROFILE_MEDIR_…` de la orden de arriba: sin ellas no se ven las sumas que se desbordan.
 - **Convertir:** siempre sobre una copia del corpus en una carpeta temporal, porque los `-editable.pdf` se crean junto al original.
-- **Errores esperados:** con el corpus entero, tienen que fallar el PDF protegido, el de 31 páginas y los dos escaneados.
+- **Errores esperados:** con el corpus entero, tienen que fallar el PDF protegido y el de 31 páginas.
+- **Modelos de [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR):** van en la carpeta `ocr`, junto a la biblioteca de [PDFium](https://pdfium.googlesource.com/pdfium/). `nucleo::convertir` no lee los escaneados; `nucleo::convertir_con`, sí, si se le da un `Reconocedor`. Sin los modelos, un PDF escaneado da error.
+- **Optimización:** en las pruebas, `Cargo.toml` optimiza `nucleo` y lo que ejecuta los modelos, porque sin eso tardan cinco veces más. Las sumas que se desbordan se siguen viendo.
 - **Terminal:** `crates/cli/tests/terminal.rs` prueba la orden entera sobre una copia del corpus, y que `repasar` quita lo peligroso.
 - **Ventanas:** `crates/app/tests/conversion.rs` recorre la principal, sin pantalla, y `crates/app/tests/ventana.rs`, el editor. Con `CAPTURAS=<carpeta>` guardan imágenes.
 - **Ventana única y menú contextual:** `crates/app/tests/instancia.rs` prueba que la segunda ventana le pasa sus PDF a la primera. La prueba del registro está en `crates/app/src/integracion.rs`: solo se ejecuta en Windows y usa otra rama, para no tocar el menú de verdad.
@@ -108,6 +115,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w packaging/
 ## 📐 Reglas
 
 - **Solo Windows:** ni versión, ni paquetes, ni CI para Linux.
+- **Dónde se edita mejor:** en el editor de campos de la propia app, según las pruebas del usuario, que es lo que se recomienda en la documentación.
 - **Lector prioritario:** [Google Chrome](https://www.google.com/chrome/). Las pruebas automáticas usan su motor, [PDFium](https://pdfium.googlesource.com/pdfium/), así que valen para él. [Edge](https://www.microsoft.com/edge) es secundario. [Adobe Acrobat](https://www.adobe.com/es/acrobat/pdf-reader.html) gratuito también, y esas pruebas no demuestran nada sobre él: todo cambio de formato de los campos necesita ahí una prueba manual del usuario.
 - **Diseño de la interfaz:** las decisiones que el usuario va a ver (aspecto, textos, disposición) las aprueba él: preséntale las opciones con pros y contras. Los detalles internos que no cambian lo que se ve, decídelos tú.
 - **Idioma:** documentación e interfaz, solo en español.
@@ -128,7 +136,8 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w packaging/
 - **Sin rastro del texto de antes:** todo texto que pase a un campo tiene que desaparecer del resto del PDF: `limpiar::olvidar`, con lo que apunta `Copiados`. Tampoco se escribe el valor de fábrica (`DV`), y el editor lo quita al guardar. Lo comprueba `sin_rastro`, en `crates/nucleo/tests/corpus.rs`.
 - **Identidad del AppContainer:** se registra solo cuando falta, porque registrarla mientras se lanzan otros procesos los hace fallar.
 - **Tipos que pasan de un proceso a otro:** las variantes con `#[serde(skip)]` van al final del `enum`; si no, las de detrás cambian de número por el camino.
+- **Fuente de los campos escaneados:** va también en los recursos de su dibujo (`AP`), aunque la foto no la use: [Chrome](https://www.google.com/chrome/) la busca ahí al editar.
 - **PDF de prueba nuevos:** siempre con `herramientas/crear-corpus.sh`, que necesita [Chrome](https://www.google.com/chrome/) y [OpenSSL](https://github.com/openssl/openssl) y actualiza `SHA256SUMS`. Los que salen de una página web parten de `herramientas/corpus/*.html`; los demás, de `crates/nucleo/examples/corpus.rs`.
 - **Datos inventados:** con ceros (`00000000T`, `ES00 0000 0000 0000 0000 0000`, `900 000 000`, `pruebas@example.com`) para no hacer saltar el control de privacidad.
 - **Actualizaciones:** ninguna descarga se instala sin que coincidan la suma SHA-256 y la firma [minisign](https://github.com/jedisct1/minisign). La clave pública va en `CLAVE_PUBLICA`, en `crates/app/src/actualizador.rs`; la secreta y su contraseña, solo en los secrets de GitHub y en una copia del autor, nunca en el repositorio. No cambies nunca la clave: las apps instaladas dejarían de aceptar las versiones nuevas.
-- **Sumas SHA-256 de `recursos.sh`:** se cambian solo tras verificar la atestación de cada archivo de [pdfium-binaries](https://github.com/bblanchon/pdfium-binaries): `gh attestation verify <archivo> -R bblanchon/pdfium-binaries`.
+- **Sumas SHA-256 de `recursos.sh`:** se cambian solo tras verificar la atestación de cada archivo de [pdfium-binaries](https://github.com/bblanchon/pdfium-binaries): `gh attestation verify <archivo> -R bblanchon/pdfium-binaries`. Los modelos de [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR) se bajan de [su página oficial](https://huggingface.co/PaddlePaddle) en un commit fijo: para cambiarlos, comprueba allí la SHA-256 de cada uno.

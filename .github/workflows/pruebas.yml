@@ -50,7 +50,7 @@ jobs:
           rustup toolchain install "$RUST_VERSION" --profile minimal -c clippy
           rustup default "$RUST_VERSION"
 
-      - name: PDFium
+      - name: PDFium y modelos de PaddleOCR
         run: herramientas/recursos.sh win-x64
 
       - name: Clippy

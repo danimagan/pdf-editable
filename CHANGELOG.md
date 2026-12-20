@@ -2,6 +2,35 @@
 
 Las novedades de cada versión de PDF Editable, con la más reciente arriba.
 
+## 🎉 [2.0.0] - 2026-12-20
+
+PDF Editable ya convierte también los PDF **escaneados**.
+
+### 📥 Qué descargar
+
+| Archivo | Para quién | Versiones nuevas |
+|---|---|---|
+| `pdf-editable-2.0.0-windows-x64-instalador.exe` | La mayoría. No pide permisos de administrador | Avisa y, si pulsas **Actualizar**, se actualiza sola |
+| `pdf-editable-2.0.0-windows-x64-portable.zip` | Quien prefiera no instalar nada: se descomprime y se abre `pdf-editable-app.exe` | Avisa, pero hay que descargarlas a mano |
+
+Si ya tienes instalada la 1.0.0, se actualiza desde la propia aplicación. Hace falta Windows 10 (versión 1703 o posterior) o Windows 11, de 64 bits.
+
+> ⚠️ **Aviso**
+>
+> Windows SmartScreen puede avisar al abrir la aplicación o su instalador, porque no llevan un certificado comercial de firma. Antes de seguir, puedes [comprobar que la descarga es la original](https://github.com/danimagan/pdf-editable#-comprobar-la-descarga).
+
+### 📄 Convertir
+
+- **PDF escaneados:** se lee el texto de la imagen y cada renglón sale como un campo. Todo se hace en tu equipo, con los modelos de [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR). Tarda 2 o 3 segundos por página.
+  - **Revisa el resultado:** puede haber errores de lectura. El resumen marca estos PDF en amarillo.
+  - **La letra** es la del papel hasta que editas. Después, la más parecida de las instaladas en el equipo.
+  - **También** páginas escaneadas y digitales en el mismo PDF, hojas giradas o torcidas, y escaneados con texto invisible, que se elimina.
+- **El instalador ocupa más:** unos 32 MB en lugar de 13, por lo que hace falta para leer los escaneados.
+
+### ✏️ Editar
+
+- **Dónde editar:** lo recomendado es el editor de campos de PDF Editable, con el botón **Editar**. Es donde mejor resultado da, por encima de los lectores de PDF.
+
 ## 🎉 [1.0.0] - 2026-12-14
 
 Primera versión de PDF Editable, una aplicación para Windows que crea una copia de tus PDF con el texto editable, para cambiarlo con un clic en [Google Chrome](https://www.google.com/chrome/).

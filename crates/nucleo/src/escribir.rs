@@ -114,21 +114,30 @@ impl<'a> Incrustadas<'a> {
             let propias = self.letras.contornos.get(&f.nombre).filter(|_| !c.misma && !f.restringida);
             propias.and_then(|p| completar(&f.nombre, p, muestra, &c)).unwrap_or(c)
         });
-        let i = elegida.map(|c| match self.por_nombre.get(&c.nombre) {
-            Some(i) => Incrustada { misma: c.misma, escala: c.escala, ..i.clone() },
-            None => {
-                let recurso = format!("PE{}", self.por_nombre.len() + 1);
-                let (misma, completada, escala) = (c.misma, c.completada, c.escala);
-                let (ascendente, descendente, tiene, anchos) = (c.ascendente, c.descendente, c.tiene().into(), c.anchos.clone().into());
-                let nombre = c.nombre.clone();
-                let i = Incrustada { recurso, fuente: incrustar(doc, c), anchos, ascendente, descendente, misma, completada, escala, tiene };
-                self.recursos.set(i.recurso.clone(), i.fuente);
-                self.por_nombre.insert(nombre, i.clone());
-                i
-            }
-        });
+        let i = elegida.map(|c| self.poner(doc, &c));
         self.hechas.insert(f.nombre.clone(), i.clone());
         i
+    }
+
+    /// Incrusta la fuente, o la reutiliza si ya está.
+    fn poner(&mut self, doc: &mut Document, c: &Completa) -> Incrustada {
+        if let Some(i) = self.por_nombre.get(&c.nombre) {
+            return Incrustada { misma: c.misma, escala: c.escala, ..i.clone() };
+        }
+        let i = Incrustada {
+            recurso: format!("PE{}", self.por_nombre.len() + 1), fuente: incrustar(doc, c.clone()), anchos: c.anchos.clone().into(), ascendente: c.ascendente,
+            descendente: c.descendente, misma: c.misma, completada: c.completada, escala: c.escala, tiene: c.tiene().into(),
+        };
+        self.recursos.set(i.recurso.clone(), i.fuente);
+        self.por_nombre.insert(c.nombre.clone(), i.clone());
+        i
+    }
+
+    /// El recurso con el que se escribe ese texto con esa fuente y ese espaciado, en milésimas.
+    pub fn para_texto(&mut self, doc: &mut Document, c: &Completa, suma: (f64, f64), texto: &str) -> (String, ObjectId) {
+        let letra = self.poner(doc, c);
+        let (recurso, fuente) = self.espaciada(doc, &letra, suma);
+        (if lleva_especiales(texto) { self.especial(&letra, fuente).into() } else { recurso }, fuente)
     }
 
     /// La fuente con algo más (o menos) de sitio tras cada letra y tras cada espacio, en milésimas: es la forma de
@@ -240,7 +249,7 @@ pub fn con_espaciado(fuente: &Dictionary, anchos: &[f64], letras: f64, espacio: 
 
 /// Esa línea está justificada: tiene los espacios cambiados y acaba en el mismo margen que otra de la página. No tienen que
 /// empezar a la vez: la primera de un párrafo puede ir detrás de un título en negrita.
-fn justificada(lineas: &[Linea], l: &Linea, palabras: f64) -> bool {
+pub fn justificada(lineas: &[Linea], l: &Linea, palabras: f64) -> bool {
     palabras.abs() > 10.0
         && l.texto.trim().contains(' ')
         && lineas.iter().any(|o| !std::ptr::eq(o, l) && o.giro == l.giro && (o.fin - l.fin).abs() < 0.4 && (o.base - l.base).abs() > 0.5 * l.cuerpo)

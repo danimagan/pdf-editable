@@ -213,6 +213,12 @@ pub fn como_se_escribe(t: &str) -> String {
         .collect()
 }
 
+/// Hacia dónde crecen y hasta dónde unas líneas que no salen de las letras del PDF, sin girar.
+pub fn limitar(lineas: &mut [Linea], hoja: Caja) {
+    let piezas: Vec<Pieza> = lineas.iter().map(|l| Pieza { g: 0, x: l.inicio, y: l.base, fin: l.fin, cuerpo: l.cuerpo, texto: None }).collect();
+    limites(lineas, &piezas, 0, hoja, &[]);
+}
+
 /// Cifras con su signo, separadores y moneda: `1.234,56 €`, `-12,5 %`, `25 m³`.
 fn es_importe(t: &str) -> bool {
     let cifras = t.chars().filter(char::is_ascii_digit).count();

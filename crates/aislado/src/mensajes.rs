@@ -28,6 +28,8 @@ pub enum Orden {
     Fuente(bool),
     /// Contesta a [`Respuesta::PideMedidas`].
     Medidas(Option<Medidas>),
+    /// Contesta a [`Respuesta::PideModelos`]: lo que ocupa cada uno. Van detrás, seguidos.
+    Modelos(Option<[usize; 3]>),
 }
 
 /// Del proceso aislado al programa.
@@ -49,6 +51,8 @@ pub enum Respuesta {
     Error(Error),
     PideFuente(String),
     PideMedidas(String),
+    /// Los archivos con los que se reconoce el texto de los escaneados.
+    PideModelos,
 }
 
 /// Una tipografía del documento, para enseñarla en el editor.

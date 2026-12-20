@@ -177,13 +177,13 @@ fn de_soltarlos_al_resumen() {
         ("nomina-protegida-es.pdf", Estado::Protegido),
         ("protegida-2-es.pdf", Estado::Protegido),
         ("largo-31-paginas-es.pdf", Estado::Limite),
-        ("contrato-escaneado-es.pdf", Estado::Escaneado),
-        ("rebut-escanejat-ca.pdf", Estado::Escaneado),
+        ("contrato-escaneado-es.pdf", Estado::Listo),
+        ("rebut-escanejat-ca.pdf", Estado::Listo),
         ("falso.pdf", Estado::Error),
     ] {
         assert_eq!(p.fila(nombre).1, estado, "{nombre}: {}", p.fila(nombre).2);
     }
-    assert_eq!(p.v.get_convertibles(), 5);
+    assert_eq!(p.v.get_convertibles(), 7);
     assert!(p.v.get_nota().contains("firmado"));
     p.captura(0, "c3-lista");
 
@@ -234,7 +234,7 @@ fn de_soltarlos_al_resumen() {
     p.v.invoke_forzar(p.fila("largo-31-paginas-es.pdf").0);
     assert_eq!(p.fila("largo-31-paginas-es.pdf").1, Estado::Listo);
     p.v.invoke_quitar(p.fila("falso.pdf").0);
-    assert_eq!((p.v.get_archivos().row_count(), p.v.get_convertibles()), (10, 8));
+    assert_eq!((p.v.get_archivos().row_count(), p.v.get_convertibles()), (10, 10));
     std::fs::write(pdfs.join("nomina-es-editable.pdf"), "el de antes").unwrap();
 
     // La configuración, desde la lista y de vuelta: lo que cambia allí se ve aquí, y se guarda
@@ -246,23 +246,23 @@ fn de_soltarlos_al_resumen() {
     p.ajustar(|a| a.tema = 2);
     p.captura(0, "c8-configuracion-oscura");
     p.tecla(Key::Escape);
-    assert_eq!((p.v.get_pantalla(), p.fila("nomina-es.pdf").1, p.v.get_convertibles()), (Pantalla::Lista, Estado::YaExiste, 7));
+    assert_eq!((p.v.get_pantalla(), p.fila("nomina-es.pdf").1, p.v.get_convertibles()), (Pantalla::Lista, Estado::YaExiste, 9));
     assert!(pdf_editable_app::ajustes::cargar() == p.v.get_ajustes() && p.v.get_ajustes().tema == 2);
     p.captura(0, "c9-lista-oscura");
     p.ajustar(|a| (a.tema, a.tamano_texto) = (1, 150));
     p.captura(0, "c10-lista-grande");
     p.ajustar(|a| (a.si_existe, a.tamano_texto) = (2, 0));
-    assert_eq!(p.v.get_convertibles(), 8);
+    assert_eq!(p.v.get_convertibles(), 10);
 
     // Cancelar antes de que salga ninguno: la lista sigue igual
     p.v.invoke_convertir();
     p.v.invoke_cancelar();
     p.esperar("cancelar", |v| v.get_pantalla() != Pantalla::Convirtiendo);
-    assert_eq!((p.v.get_pantalla(), p.v.get_archivos().row_count(), p.v.get_convertibles()), (Pantalla::Lista, 10, 8));
+    assert_eq!((p.v.get_pantalla(), p.v.get_archivos().row_count(), p.v.get_convertibles()), (Pantalla::Lista, 10, 10));
 
     // Convertir, con el botón
     p.clic(ANCHO as f32 - 90.0, ALTO as f32 - 32.0);
-    assert_eq!((p.v.get_pantalla(), p.v.get_archivos().row_count()), (Pantalla::Convirtiendo, 8));
+    assert_eq!((p.v.get_pantalla(), p.v.get_archivos().row_count()), (Pantalla::Convirtiendo, 10));
     p.esperar("el segundo", |v| v.get_hechos() == 1);
     // Lo que llega mientras tanto, desde el menú contextual, espera
     control.anadir(vec![tarde.clone()]);
@@ -270,12 +270,11 @@ fn de_soltarlos_al_resumen() {
     p.esperar("el resumen", |v| v.get_pantalla() == Pantalla::Resumen);
     assert!(p.v.get_esperan());
     p.captura(0, "c12-resumen");
-    assert_eq!((p.v.get_convertidos(), p.v.get_archivos().row_count()), (8, 10));
+    assert_eq!((p.v.get_convertidos(), p.v.get_archivos().row_count()), (10, 10));
     // Dónde están: en dos carpetas, así que la dice cada fila
-    assert_eq!((p.v.get_aviso_guardados().as_str(), p.v.get_carpeta_guardados().as_str()), ("8 PDF guardados en 2 carpetas, cada uno junto a su original", ""));
+    assert_eq!((p.v.get_aviso_guardados().as_str(), p.v.get_carpeta_guardados().as_str()), ("10 PDF guardados en 2 carpetas, cada uno junto a su original", ""));
     let guardado = |nombre: &str| p.v.get_archivos().row_data(p.fila(nombre).0 as usize).unwrap().guardado;
     assert_eq!(guardado("rebut-ca.pdf"), format!("Guardado como rebut-ca-editable.pdf\nen {}", sub.display()));
-    assert_eq!(guardado("contrato-escaneado-es.pdf"), "");
     let (_, estado, dicho) = p.fila("nomina-firmada-es.pdf");
     assert!(estado == Estado::Convertido && dicho.contains("sin la firma digital"), "{dicho}");
     assert!(p.fila("rebut-javascript-ca.pdf").2.contains("sin JavaScript"));
@@ -283,7 +282,8 @@ fn de_soltarlos_al_resumen() {
         assert!(std::fs::read(pdfs.join(format!("{n}.pdf"))).unwrap().starts_with(b"%PDF-"), "{n}");
     }
     assert_eq!(std::fs::read(pdfs.join("nomina-es-editable.pdf")).unwrap(), b"el de antes");
-    assert!(!pdfs.join("contrato-escaneado-es-editable.pdf").exists() && p.fila("contrato-escaneado-es.pdf").1 == Estado::Escaneado);
+    let (_, estado, dicho) = p.fila("contrato-escaneado-es.pdf");
+    assert!(estado == Estado::Revisar && dicho.contains("revisa el texto: estaba escaneado") && pdfs.join("contrato-escaneado-es-editable.pdf").exists(), "{dicho}");
 
     // Editar abre el que ha salido, en su ventana, y no lo abre dos veces
     let hecho = pdfs.join("nomina-es-editable (2).pdf");
@@ -305,7 +305,7 @@ fn de_soltarlos_al_resumen() {
     p.v.invoke_vaciar();
     control.anadir(vec![sub.join("rebut-ca.pdf"), pdfs.join("largo-31-paginas-es.pdf"), pdfs.join("contrato-es.pdf")]);
     p.revisada(3);
-    assert_eq!(p.v.get_cuantos_guardados(), 8);
+    assert_eq!(p.v.get_cuantos_guardados(), 10);
     p.v.invoke_forzar(1);
     p.v.invoke_convertir();
     p.esperar("el primero", |v| v.get_hechos() == 1);
@@ -320,14 +320,14 @@ fn de_soltarlos_al_resumen() {
     assert_eq!((p.v.get_pantalla(), p.v.get_archivos().row_count()), (Pantalla::Inicio, 0));
 
     // Desde Inicio se vuelve a todo lo convertido: las dos tandas, lo último primero, y dice si alguno ya no está
-    assert_eq!(p.v.get_cuantos_guardados(), 9);
+    assert_eq!(p.v.get_cuantos_guardados(), 11);
     p.captura(0, "c18-inicio-con-convertidos");
     std::fs::remove_file(pdfs.join("contrato-es-editable.pdf")).unwrap();
     p.v.invoke_ver_guardados();
     p.captura(0, "c19-ya-convertidos");
     let g = p.v.get_guardados();
     let filas: Vec<_> = (0..g.row_count()).map(|i| g.row_data(i).unwrap()).collect();
-    assert_eq!((p.v.get_pantalla(), filas.len(), filas[0].guardado.contains("rebut-ca-editable (2).pdf")), (Pantalla::Guardados, 9, true));
+    assert_eq!((p.v.get_pantalla(), filas.len(), filas[0].guardado.contains("rebut-ca-editable (2).pdf")), (Pantalla::Guardados, 11, true));
     let falta = filas.iter().find(|f| f.nombre == "contrato-es.pdf").unwrap();
     assert_eq!((falta.estado, falta.detalle.as_str()), (Estado::Error, "Ya no está donde se guardó"));
     // Editar abre el de esta lista, aunque la otra esté vacía
@@ -352,7 +352,7 @@ fn de_soltarlos_al_resumen() {
     assert_eq!(p.v.get_pantalla(), Pantalla::Configuracion);
     control.anadir(vec![tarde.clone()]);
     p.revisada(1);
-    assert_eq!((p.v.get_pantalla(), p.v.get_cuantos_guardados()), (Pantalla::Lista, 10));
+    assert_eq!((p.v.get_pantalla(), p.v.get_cuantos_guardados()), (Pantalla::Lista, 12));
     p.v.invoke_vaciar();
     p.v.invoke_vaciar();
 

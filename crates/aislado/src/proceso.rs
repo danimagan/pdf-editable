@@ -3,7 +3,7 @@
 use crate::Taller;
 use crate::mensajes::{Canal, Orden, Respuesta};
 use crate::sistema::{self, Hijo};
-use nucleo::{Analisis, Catalogo, Convertido, Error, Limite, Opciones};
+use nucleo::{Analisis, Catalogo, Convertido, Error, Limite, Modelos, Opciones};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -11,6 +11,9 @@ use std::time::{Duration, Instant};
 pub(crate) const ESPERA: Duration = Duration::from_secs(60);
 /// Lo que se deja de más a una conversión para que se pare ella sola y cuente por qué.
 const MARGEN: Duration = Duration::from_secs(30);
+
+/// La carpeta de los modelos que reconocen texto, junto a PDFium.
+const MODELOS: &str = "ocr";
 
 /// Un proceso aislado. Se usa uno nuevo con cada PDF: así uno malicioso no llega a los demás. Al soltarlo, se cierra.
 pub struct Proceso {
@@ -186,6 +189,12 @@ impl Proceso {
                     self.canal.enviar(&Orden::Fuente(b.is_some()), &b.unwrap_or_default())?;
                 }
                 (Respuesta::PideMedidas(llave), _) => self.canal.enviar(&Orden::Medidas(catalogo.and_then(|c| c.medidas(&llave))), &[])?,
+                // Solo se mandan al convertir. Están junto a PDFium
+                (Respuesta::PideModelos, _) => {
+                    let m = catalogo.and_then(|_| Modelos::de_carpeta(&self.taller.pdfium.with_file_name(MODELOS)));
+                    let largos = m.as_ref().map(|m| [m.detectar.len(), m.leer.len(), m.alfabeto.len()]);
+                    self.canal.enviar(&Orden::Modelos(largos), &m.map(|m| [m.detectar, m.leer, m.alfabeto].concat()).unwrap_or_default())?;
+                }
                 r => return Ok(r),
             }
         }

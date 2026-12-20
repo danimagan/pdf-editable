@@ -4,9 +4,10 @@
 //! `SEMILLA=<n>` cambia las formas. Sin las dos primeras variables no se ven las sumas que se desbordan.
 
 use lopdf::{Dictionary, Document, Object, ObjectId, Stream, dictionary};
-use nucleo::{Catalogo, Editor, Limites, Opciones, analizar, cargar_pdfium, convertir};
+use nucleo::{Catalogo, Editor, Limites, Modelos, Opciones, Reconocedor, analizar, cargar_pdfium, convertir, convertir_con};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// Más que esto con un documento de una o dos páginas es un cuelgue.
@@ -16,14 +17,16 @@ const TOPE: Duration = Duration::from_secs(20);
 #[test]
 fn pdf_deformados() {
     let raiz = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let pdfium = cargar_pdfium(Some(&raiz.join("recursos").join(if cfg!(windows) { "win-x64" } else { "linux-x64" }))).expect("falta PDFium: herramientas/recursos.sh");
+    let recursos = raiz.join("recursos").join(if cfg!(windows) { "win-x64" } else { "linux-x64" });
+    let pdfium = cargar_pdfium(Some(&recursos)).expect("falta PDFium: herramientas/recursos.sh");
+    let lector = Arc::new(Reconocedor::nuevo(&Modelos::de_carpeta(&recursos.join("ocr")).expect("faltan los modelos: herramientas/recursos.sh")).unwrap());
     let mut carpetas = Catalogo::carpetas_del_sistema();
     carpetas.push("/usr/share/fonts".into());
     let catalogo = Catalogo::leer(&carpetas);
     let op = Opciones { clave: None, mantener_clave: true, limites: Limites::default(), enlaces_editables: true };
     let numero = |n: &str, si_no: u64| std::env::var(n).ok().and_then(|v| v.parse().ok()).unwrap_or(si_no);
 
-    let mut buenos: Vec<Vec<u8>> = ["nomina-es.pdf", "nomina-firmada-es.pdf", "contrato-es.pdf", "rebut-ca.pdf", "rebut-javascript-ca.pdf"]
+    let mut buenos: Vec<Vec<u8>> = ["nomina-es.pdf", "nomina-firmada-es.pdf", "contrato-es.pdf", "rebut-ca.pdf", "rebut-javascript-ca.pdf", "rebut-escanejat-ca.pdf"]
         .iter()
         .map(|n| std::fs::read(raiz.join("tests/corpus").join(n)).unwrap())
         .collect();
@@ -43,7 +46,7 @@ fn pdf_deformados() {
         let t = Instant::now();
         let r = catch_unwind(AssertUnwindSafe(|| {
             let _ = analizar(&pdfium, &malo, None);
-            let sale = convertir(&pdfium, &catalogo, &malo, &op).is_ok();
+            let sale = convertir_con(&pdfium, &catalogo, &malo, &op, &|| Some(lector.clone())).is_ok();
             if let Ok(e) = Editor::abrir(&malo, None) {
                 let _ = e.guardar(&Default::default(), true);
             }

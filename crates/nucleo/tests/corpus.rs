@@ -3,9 +3,10 @@
 mod lector;
 
 use lopdf::{Document, LoadOptions, Object};
-use nucleo::{Alineacion, Aspecto, Cambio, Catalogo, Editor, Error, Letra, Limite, Limites, Opciones, Pagina, analizar, cargar_pdfium, convertir};
+use nucleo::{Alineacion, Aspecto, Cambio, Catalogo, Editor, Error, Letra, Limite, Limites, Modelos, Opciones, Pagina, Reconocedor, analizar, cargar_pdfium, convertir, convertir_con};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 fn raiz() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
@@ -130,12 +131,15 @@ fn documentos_inventados() {
 
     assert_eq!(pasar("largo-31-paginas-es.pdf", &op).err(), Some(Error::Limite(Limite::Paginas)));
 
-    // Sin nada que editar no hay PDF nuevo: escaneado, o ya convertido
+    // Sin nada que editar no hay PDF nuevo: escaneado y sin los modelos, o ya convertido
     assert_eq!(pasar("contrato-escaneado-es.pdf", &op).err(), Some(Error::Escaneado));
     assert_eq!(convertir(&pdfium, &catalogo, &pasar("nomina-es.pdf", &op).unwrap().pdf, &op).err(), Some(Error::SinTexto));
-    // Con alguna página escaneada, se convierte el resto
+    // Con alguna página escaneada y sin los modelos, se convierte el resto
     let c = convertir(&pdfium, &catalogo, &con_otra_detras(&pdfium, &leer("nomina-es.pdf"), &leer("rebut-escanejat-ca.pdf")), &op).unwrap();
     assert!((c.paginas, c.escaneadas) == (2, 1) && c.campos > 40 && c.fidelidad > 0.98);
+
+    let modelos = Modelos::de_carpeta(&raiz().join("recursos").join(plataforma).join("ocr")).expect("faltan los modelos: herramientas/recursos.sh");
+    escaneados(&pdfium, &catalogo, &op, &Arc::new(Reconocedor::nuevo(&modelos).unwrap()), leer);
 
     let nomina = pasar("nomina-es.pdf", &op).unwrap();
     editor(&pdfium, &nomina);
@@ -169,6 +173,124 @@ fn documentos_inventados() {
         assert_eq!(Editor::abrir(&pdf, None).unwrap().campos, e.campos);
     }
     assert!(Editor::abrir(&leer("nomina-es.pdf"), None).unwrap().campos.is_empty());
+}
+
+/// Los escaneados se leen y cada renglón sale como un campo, sin cambiar lo que se ve.
+fn escaneados(pdfium: &nucleo::Pdfium, catalogo: &Catalogo, op: &Opciones, lector: &Arc<Reconocedor>, leer: impl Fn(&str) -> Vec<u8>) {
+    use lopdf::{Stream, dictionary};
+    let pasar = |pdf: &[u8]| convertir_con(pdfium, catalogo, pdf, op, &|| Some(lector.clone())).unwrap();
+    for (nombre, paginas, minimo, dentro) in [
+        ("contrato-escaneado-es.pdf", 2, 30, vec!["dentro de los siete primeros días de cada mes en la cuenta ES00 0000 0000 0000 0000 0000.", "Persona Arrendadora Inventada"]),
+        ("rebut-escanejat-ca.pdf", 1, 40, vec!["Persona Inventada d’Exemple", "53,05 €", "Cànon de l’aigua", "Lectura anterior"]),
+    ] {
+        let original = leer(nombre);
+        let c = pasar(&original);
+        assert_eq!((c.paginas, c.reconocidas, c.escaneadas), (paginas, paginas, 0), "{nombre}");
+        let textos = textos_de_los_campos(&Document::load_mem(&c.pdf).unwrap());
+        assert!(c.campos >= minimo && textos.len() == c.campos, "{nombre}: {} campos", c.campos);
+        for t in dentro {
+            assert!(textos.iter().any(|x| x == t), "{nombre}: falta «{t}» en {textos:#?}");
+        }
+        assert!(cambio(pdfium, &original, &c.pdf) < 0.05, "{nombre}: cambia {}", cambio(pdfium, &original, &c.pdf));
+        let movidos = lector::reescribir(pdfium, &c.pdf);
+        let lejos = movidos.iter().filter(|m| m.izquierda.abs() > 1.5 || m.arriba.abs() > 2.5 || m.abajo.abs() > 2.5).count();
+        assert!(movidos.len() >= minimo && lejos * 10 <= movidos.len(), "{nombre}: {lejos} de {} campos se mueven", movidos.len());
+    }
+
+    // El editor: moverlo se lleva las letras del papel; cambiar el texto o borrarlo las hace desaparecer del archivo
+    let recibo = pasar(&leer("rebut-escanejat-ca.pdf"));
+    let e = Editor::abrir(&recibo.pdf, None).unwrap();
+    assert_eq!(e.campos.len(), recibo.campos);
+    let p = e.campos.iter().find(|p| p.aspecto.texto == "Persona Inventada d’Exemple").unwrap();
+    let fotos = |pdf: &[u8]| Document::load_mem(pdf).unwrap().objects.values().filter(|o| o.as_stream().is_ok_and(|s| s.dict.get(b"Subtype").and_then(Object::as_name).is_ok_and(|n| n == b"Image"))).count();
+    let total = fotos(&recibo.pdf);
+    let z = p.zona;
+    let sitio = [z[0], z[1] + 400.0, z[2], z[3] + 400.0];
+    let aspecto = Aspecto { texto: "Una altra persona".into(), ..p.aspecto.clone() };
+    for (cambio, fotos_que_quedan) in [(Cambio::mover(sitio), total), (e.a_aspecto(p.id, None, aspecto).unwrap(), total - 1), (Cambio::borrar(), total - 1)] {
+        for limpio in [false, true] {
+            let pdf = e.guardar(&BTreeMap::from([(p.id, cambio.clone())]), limpio).unwrap();
+            assert_eq!(fotos(&pdf), fotos_que_quedan);
+        }
+    }
+    let oscuro = |z: [f64; 4], c: Cambio| {
+        let im = e.dibujar(pdfium, &BTreeMap::from([(p.id, c)]), 0, 2.0).unwrap();
+        let z = z.map(|v| (v * 2.0) as u32);
+        (z[1]..z[3]).flat_map(|y| (z[0]..z[2]).map(move |x| (x, y))).filter(|(x, y)| im.get_pixel(*x, *y)[1] < 128).count()
+    };
+    let aqui = oscuro(z, Cambio::mover(z));
+    assert!(aqui > 300 && oscuro(z, Cambio::mover(sitio)) == 0 && oscuro(sitio, Cambio::mover(sitio)).abs_diff(aqui) * 10 < aqui);
+
+    // Las digitales y las escaneadas, en el mismo documento
+    let c = pasar(&con_otra_detras(pdfium, &leer("nomina-es.pdf"), &leer("rebut-escanejat-ca.pdf")));
+    assert!((c.paginas, c.reconocidas, c.escaneadas) == (2, 1, 0) && c.campos > 85 && c.fidelidad > 0.98, "{} campos", c.campos);
+
+    // Una hoja girada, con el texto invisible que ponen los escáneres, una nota y una firma digital
+    let mut d = Document::load_mem(&leer("rebut-escanejat-ca.pdf")).unwrap();
+    let hoja = d.page_iter().next().unwrap();
+    let fuente = d.add_object(dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica", "Encoding" => "WinAnsiEncoding" });
+    let antes = d.add_object(Stream::new(dictionary! {}, b"q 0 1 -1 0 842 0 cm\n".to_vec()));
+    let despues = d.add_object(Stream::new(dictionary! {}, format!("\nBT /Oculta 10 Tf 3 Tr 100 100 Td ({}) Tj ET Q", "texto secreto del escaner ".repeat(8)).into_bytes()));
+    let mut recursos = {
+        let (directo, refs) = d.get_page_resources(hoja).unwrap();
+        directo.cloned().unwrap_or_else(|| d.get_dictionary(refs[0]).unwrap().clone())
+    };
+    recursos.set("Font", dictionary! { "Oculta" => fuente });
+    let mut contenido = vec![Object::from(antes)];
+    contenido.extend(d.get_page_contents(hoja).into_iter().map(Object::from));
+    contenido.push(despues.into());
+    // Las dos se ven arriba a la derecha de un hueco: un cuadro de 20 de ancho y 60 de alto en la hoja sin girar
+    let mut cuadro = |color: &str| d.add_object(Stream::new(dictionary! { "Type" => "XObject", "Subtype" => "Form", "BBox" => vec![0.into(), 0.into(), 20.into(), 60.into()] }, format!("{color} rg 0 0 20 30 re f").into_bytes()));
+    let (rojo, azul) = (cuadro("1 0 0"), cuadro("0 0 1"));
+    let nota = d.add_object(dictionary! { "Type" => "Annot", "Subtype" => "Stamp", "F" => 4, "Rect" => vec![700.into(), 400.into(), 720.into(), 460.into()], "AP" => dictionary! { "N" => rojo } });
+    let firma = d.add_object(dictionary! { "Type" => "Sig", "Filter" => "Adobe.PPKLite", "ByteRange" => vec![0.into(), 0.into(), 0.into(), 0.into()], "Contents" => Object::string_literal("firma") });
+    let recuadro = d.add_object(dictionary! { "Type" => "Annot", "Subtype" => "Widget", "FT" => "Sig", "T" => Object::string_literal("firma"), "V" => firma, "F" => 4, "Rect" => vec![740.into(), 400.into(), 760.into(), 460.into()], "AP" => dictionary! { "N" => azul } });
+    let h = d.get_dictionary_mut(hoja).unwrap();
+    h.set("Contents", contenido);
+    h.set("Resources", recursos);
+    h.set("MediaBox", vec![0.into(), 0.into(), 842.into(), 595.into()]);
+    h.set("Rotate", 90);
+    h.set("Annots", vec![nota.into(), recuadro.into()]);
+    let formulario = d.add_object(dictionary! { "Fields" => vec![recuadro.into()] });
+    d.catalog_mut().unwrap().set("AcroForm", formulario);
+    let mut girado = Vec::new();
+    d.save_to(&mut girado).unwrap();
+    assert_eq!(analizar(pdfium, &girado, None).unwrap().paginas, [Pagina::Escaneada]);
+    let c = pasar(&girado);
+    if let Ok(carpeta) = std::env::var("CAPTURAS") {
+        std::fs::write(Path::new(&carpeta).join("girado.pdf"), &girado).unwrap();
+        std::fs::write(Path::new(&carpeta).join("girado-editable.pdf"), &c.pdf).unwrap();
+    }
+    assert!(c.reconocidas == 1 && c.campos >= 40 && c.quitado.firmas == 1);
+    assert!(cambio(pdfium, &girado, &c.pdf) < 0.05, "cambia {}", cambio(pdfium, &girado, &c.pdf));
+    let d = Document::load_mem(&c.pdf).unwrap();
+    assert!(d.get_dictionary(d.page_iter().next().unwrap()).unwrap().get(b"Annots").unwrap().as_array().unwrap().len() == c.campos + 1);
+    for o in d.objects.values() {
+        let dicho = match o {
+            Object::Stream(s) => s.decompressed_content().unwrap_or_else(|_| s.content.clone()),
+            o => format!("{o:?}").into_bytes(),
+        };
+        assert!(!dicho.windows(7).any(|v| v == b"secreto"), "queda el texto invisible");
+    }
+}
+
+/// Cuánta tinta falta o sobra, en la peor página. No se comparan punto por punto porque lo torcido sale derecho.
+fn cambio(pdfium: &nucleo::Pdfium, uno: &[u8], otro: &[u8]) -> f64 {
+    use pdfium_render::prelude::PdfRenderConfig;
+    let hojas = |pdf: &[u8]| -> Vec<image::RgbImage> {
+        let d = pdfium.load_pdf_from_byte_slice(pdf, None).unwrap();
+        d.pages().iter().map(|p| p.render_with_config(&PdfRenderConfig::new().scale_page_by_factor(1.5)).unwrap().as_image().unwrap().into_rgb8()).collect()
+    };
+    hojas(uno).iter().zip(&hojas(otro)).map(|(a, b)| {
+        assert_eq!(a.dimensions(), b.dimensions());
+        // Los cuadros de color, que son la nota y la firma, en su sitio exacto
+        for canal in [0, 2] {
+            let puro = |im: &image::RgbImage| im.enumerate_pixels().filter(|(_, _, p)| (0..3).all(|i| if i == canal { p.0[i] > 250 } else { p.0[i] < 5 })).map(|(x, y, _)| (x, y)).collect::<Vec<_>>();
+            assert_eq!(puro(a), puro(b), "se mueve la nota o la firma");
+        }
+        let tinta = |im: &image::RgbImage| im.pixels().filter(|p| p.0[1] < 128).count() as f64;
+        (tinta(a) - tinta(b)).abs() / tinta(a)
+    }).fold(0.0, f64::max)
 }
 
 /// Las páginas de un PDF y, detrás, las de otro.
