@@ -76,7 +76,7 @@ Al activarlo aparece **Al usar el menú contextual**, donde puedes elegir **Conv
 | Tipografía: escribir con la misma letra o una parecida | ✅ Hecha |
 | Aplicación con ventana, editor de campos, menú contextual y segundo plano | ✅ Hecha |
 | Seguridad: proceso aislado, pruebas con PDF deformados y una revisión propia | ✅ Hecha |
-| Actualizaciones firmadas, probadas con un GitHub simulado | ✅ Hecha |
+| Actualizaciones firmadas | ✅ Hecha |
 | Publicación de la versión 1.0.0, con instalador y portable | ✅ Hecha |
 | PDF escaneados | ⚪ Más adelante |
 

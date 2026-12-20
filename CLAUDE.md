@@ -97,7 +97,7 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w packaging/
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$(wslpath -w packaging/windows/probar.ps1)"
 ```
 
-- **Publicar:** lo hace `.github/workflows/compilar.yml` al subir una etiqueta `vX.Y.Z`. Usa los secrets `MINISIGN_SECRET_KEY` y `MINISIGN_PASSWORD` (ya puestos). Antes de la etiqueta, en un commit:
+- **Publicar:** lo hace `.github/workflows/compilar.yml` al subir una etiqueta `vX.Y.Z`. Usa los secrets `MINISIGN_SECRET_KEY` y `MINISIGN_PASSWORD`, que van en el Environment `firma` de GitHub: el trabajo `firmar` se para hasta que el usuario lo aprueba. Antes de la etiqueta, en un commit:
   1. **`CHANGELOG.md`:** la sección de la versión, arriba, con su fecha: `## 🎉 [X.Y.Z] - AAAA-MM-DD`. El workflow busca una línea que empiece por `## ` y contenga `[X.Y.Z]`, y su texto es el de la página de la Release.
   2. **`Cargo.toml` y `Cargo.lock`:** la versión, igual que la de la etiqueta. `cargo check` sin `--locked` la pone en `Cargo.lock`.
   3. **`README.md`:** la versión en los dos botones de «Descargar», en el texto y en la dirección.

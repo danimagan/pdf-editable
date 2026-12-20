@@ -3,7 +3,8 @@
 #
 # A mano (Actions › Compilar › Run workflow): todo menos publicar, también un ensayo de las firmas. Los paquetes quedan como artefacto.
 #
-# Secrets: MINISIGN_SECRET_KEY, el contenido del archivo de la clave, y MINISIGN_PASSWORD.
+# Secrets, en el Environment «firma» y no en los del repositorio: MINISIGN_SECRET_KEY, el contenido del archivo de la
+# clave, y MINISIGN_PASSWORD. Ese Environment solo admite la rama main y las etiquetas v*, y cada firma la aprueba el autor.
 name: Compilar
 
 on:
@@ -83,6 +84,7 @@ jobs:
   # Aparte de publicar: aquí se usa la clave y no se puede escribir en el repositorio
   firmar:
     needs: probar
+    environment: firma
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

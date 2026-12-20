@@ -1,5 +1,9 @@
 # Notas y documentos privados: nunca se suben a ningún repositorio
 privado/
+
+#pruebas locales, no deben subirse al repo
+pruebas/
+
 # El plan describe la estructura de documentos privados
 plan_pdf-editable.md
 
