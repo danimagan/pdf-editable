@@ -10,11 +10,11 @@ RAIZ="$(cd "$(dirname "$0")/.." && pwd)"
 DESTINO="$RAIZ/recursos/$PLATAFORMA"
 CACHE="$RAIZ/recursos/.descargas"
 
-PDFIUM_VERSION="chromium%2F8206"   # bblanchon/pdfium-binaries, sin V8 ni XFA; atestación verificada (10/12/2026)
+PDFIUM_VERSION="chromium%2F8218"   # bblanchon/pdfium-binaries, sin V8 ni XFA; atestación verificada (21/12/2026)
 
 declare -A SUMA=(
-  [linux-x64]=d9a0530e58ba813240eb699ad47c1c699e4dd6f967941b4a76ca1e9e61f38d89
-  [win-x64]=6b24b1d1247e2471ef90042546ec8500bffc3d6948b03c367bc148e87dd45489
+  [linux-x64]=56a043d7a70a28d990a6dad6a72c84f7587d41c5ed763c830da58e06e3fcbc3b
+  [win-x64]=b2618ee0062c49b784d42457f8ec9a7fa600f2068f3a3da29abed81966eae6ec
 )
 # Modelos de PaddleOCR, de los repositorios oficiales de PaddlePaddle en Hugging Face, cada uno en un commit fijo
 HF=https://huggingface.co/PaddlePaddle

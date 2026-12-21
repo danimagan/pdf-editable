@@ -2,6 +2,7 @@
 """Reúne en recursos/LICENCIAS-DE-TERCEROS.txt las licencias de lo que va dentro de la app: las bibliotecas de Rust que
 se usan en Windows, PDFium y los modelos de PaddleOCR. Antes hay que descargarlos con recursos.sh win-x64.
 """
+import html
 import json
 import pathlib
 import re
@@ -29,10 +30,19 @@ def textos(carpeta):
             yield f.read_text("utf-8", "replace").replace("\r\n", "\n").strip()
 
 
+def sin_html(f):
+    """El texto de una licencia. PDFium trae alguna en HTML: sin las etiquetas, para leerla en el Bloc de notas."""
+    t = f.read_text("utf-8", "replace")
+    if f.suffix == ".html":
+        t = html.unescape(re.sub(r"(?s)<(head|style|script)\b.*?</\1>|<!--.*?-->|<[^>]+>", "", t))
+        t = re.sub(r"\n\s*\n\s*\n", "\n\n", t)
+    return t.strip()
+
+
 def main():
     pdfium = RAIZ / "recursos/win-x64"
     cuales = [("PDFium", "https://pdfium.googlesource.com/pdfium/", [*textos(pdfium), *(
-        f"{f.stem}\n\n{f.read_text('utf-8', 'replace').strip()}" for f in sorted((pdfium / "licenses").iterdir()))]),
+        f"{f.stem}\n\n{sin_html(f)}" for f in sorted((pdfium / "licenses").iterdir()))]),
              ("PaddleOCR, modelos PP-OCRv5 (Apache-2.0)", "https://github.com/PaddlePaddle/PaddleOCR", [(pdfium / "PaddleOCR-LICENSE").read_text("utf-8").strip()]),
              ("Rust, biblioteca estándar (MIT OR Apache-2.0)", "https://github.com/rust-lang/rust", [])]
     for p in bibliotecas():

@@ -2,6 +2,28 @@
 
 Las novedades de cada versión de PDF Editable, con la más reciente arriba.
 
+## 🎉 [2.0.1] - 2026-12-21
+
+Actualización de seguridad: pone al día [PDFium](https://pdfium.googlesource.com/pdfium/), el componente que abre los PDF.
+
+### 📥 Qué descargar
+
+| Archivo | Para quién | Versiones nuevas |
+|---|---|---|
+| `pdf-editable-2.0.1-windows-x64-instalador.exe` | La mayoría. No pide permisos de administrador | Avisa y, si pulsas **Actualizar**, se actualiza sola |
+| `pdf-editable-2.0.1-windows-x64-portable.zip` | Quien prefiera no instalar nada: se descomprime y se abre `pdf-editable-app.exe` | Avisa, pero hay que descargarlas a mano |
+
+Si ya tienes instalada una versión anterior, se actualiza desde la propia aplicación. Hace falta Windows 10 (versión 1703 o posterior) o Windows 11, de 64 bits.
+
+> ⚠️ **Aviso**
+>
+> Windows SmartScreen puede avisar al abrir la aplicación o su instalador, porque no llevan un certificado comercial de firma. Antes de seguir, puedes [comprobar que la descarga es la original](https://github.com/danimagan/pdf-editable#-comprobar-la-descarga).
+
+### 🔒 Seguridad
+
+- **[PDFium](https://pdfium.googlesource.com/pdfium/) pasa de la versión 8206 a la 8218.** Conviene llevarlo al día porque es lo que lee los PDF que llegan de fuera.
+- **La conversión no cambia:** los documentos de prueba dan el mismo resultado que con la 2.0.0.
+
 ## 🎉 [2.0.0] - 2026-12-20
 
 PDF Editable ya convierte también los PDF **escaneados**.
