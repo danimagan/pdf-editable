@@ -7,7 +7,7 @@ exclude = ["prototipos"]
 version = "2.0.1"
 edition = "2024"
 license = "MIT"
-repository = "https://github.com/danimagan/pdf-editable"
+repository = "https://github.com/dmgtools/pdf-editable"
 
 [profile.release]
 # Ejecutable lo más pequeño y rápido posible

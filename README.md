@@ -1,7 +1,7 @@
 # 📄 PDF Editable
 
-[![Versión](https://img.shields.io/github/v/release/danimagan/pdf-editable?label=versi%C3%B3n)](https://github.com/danimagan/pdf-editable/releases/latest)
-[![Pruebas](https://img.shields.io/github/actions/workflow/status/danimagan/pdf-editable/pruebas.yml?label=pruebas)](https://github.com/danimagan/pdf-editable/actions/workflows/pruebas.yml)
+[![Versión](https://img.shields.io/github/v/release/dmgtools/pdf-editable?label=versi%C3%B3n)](https://github.com/dmgtools/pdf-editable/releases/latest)
+[![Pruebas](https://img.shields.io/github/actions/workflow/status/dmgtools/pdf-editable/pruebas.yml?label=pruebas)](https://github.com/dmgtools/pdf-editable/actions/workflows/pruebas.yml)
 [![Licencia MIT](https://img.shields.io/badge/licencia-MIT-green)](LICENSE)
 ![Windows 10 y 11](https://img.shields.io/badge/Windows-10%20%7C%2011%20(64%20bits)-0078D4)
 
@@ -13,10 +13,10 @@ Para Windows 10 (versión 1703 o posterior) y Windows 11, de 64 bits. Pulsa un b
 
 | Descarga | Para quién | Versiones nuevas |
 |---|---|---|
-| [![Instalador 2.0.1 para Windows](https://img.shields.io/badge/Windows-Instalador%202.0.1-0078D4?style=for-the-badge)](https://github.com/danimagan/pdf-editable/releases/download/v2.0.1/pdf-editable-2.0.1-windows-x64-instalador.exe) | La mayoría. Ábrelo y sigue los pasos: no pide permisos de administrador | Avisa y, si pulsas **Actualizar**, se actualiza sola |
-| [![Portable 2.0.1 para Windows](https://img.shields.io/badge/Windows-Portable%202.0.1%20(.zip)-5C2D91?style=for-the-badge)](https://github.com/danimagan/pdf-editable/releases/download/v2.0.1/pdf-editable-2.0.1-windows-x64-portable.zip) | Quien prefiera no instalar nada. Descomprime el `.zip` y abre `pdf-editable-app.exe` | Avisa, pero hay que descargarlas a mano |
+| [![Instalador 2.0.1 para Windows](https://img.shields.io/badge/Windows-Instalador%202.0.1-0078D4?style=for-the-badge)](https://github.com/dmgtools/pdf-editable/releases/download/v2.0.1/pdf-editable-2.0.1-windows-x64-instalador.exe) | La mayoría. Ábrelo y sigue los pasos: no pide permisos de administrador | Avisa y, si pulsas **Actualizar**, se actualiza sola |
+| [![Portable 2.0.1 para Windows](https://img.shields.io/badge/Windows-Portable%202.0.1%20(.zip)-5C2D91?style=for-the-badge)](https://github.com/dmgtools/pdf-editable/releases/download/v2.0.1/pdf-editable-2.0.1-windows-x64-portable.zip) | Quien prefiera no instalar nada. Descomprime el `.zip` y abre `pdf-editable-app.exe` | Avisa, pero hay que descargarlas a mano |
 
-El instalador ofrece dos casillas opcionales: un icono en el escritorio y la orden `pdf-editable` en cualquier terminal. Las novedades y los demás archivos están en la [página de la última versión](https://github.com/danimagan/pdf-editable/releases/latest).
+El instalador ofrece dos casillas opcionales: un icono en el escritorio y la orden `pdf-editable` en cualquier terminal. Las novedades y los demás archivos están en la [página de la última versión](https://github.com/dmgtools/pdf-editable/releases/latest).
 
 > ⚠️ **Aviso**
 >
@@ -129,7 +129,7 @@ Un PDF puede venir manipulado para atacar al programa que lo abre. Por eso, tant
 
 ### ✅ Comprobar la descarga
 
-Hay tres formas de comprobar que un archivo es el original, desde una terminal en la carpeta donde lo hayas descargado. `SHA256SUMS.txt` y los `.minisig` están en la [página de la última versión](https://github.com/danimagan/pdf-editable/releases/latest).
+Hay tres formas de comprobar que un archivo es el original, desde una terminal en la carpeta donde lo hayas descargado. `SHA256SUMS.txt` y los `.minisig` están en la [página de la última versión](https://github.com/dmgtools/pdf-editable/releases/latest).
 
 **Suma SHA-256**, en [PowerShell](https://github.com/PowerShell/PowerShell), con `SHA256SUMS.txt` en la misma carpeta. Si coincide, sale la línea con el nombre del archivo; si no sale nada, no lo abras:
 
@@ -146,7 +146,8 @@ minisign -Vm <archivo> -P RWS0eN9lJ5zYmVt99eLfXi7mhGiDrt/zmlmi6oHVMvvUAg/K5J/GO+
 **Procedencia**, con [GitHub CLI](https://github.com/cli/cli): confirma que lo creó este repositorio en GitHub.
 
 ```bash
-gh attestation verify <archivo> -R danimagan/pdf-editable
+gh attestation verify <archivo> -R dmgtools/pdf-editable   # versiones posteriores a la 2.0.1
+gh attestation verify <archivo> --owner danimagan          # hasta la 2.0.1, publicadas en la cuenta anterior
 ```
 
 ## 🛠️ Desarrollo
@@ -154,7 +155,7 @@ gh attestation verify <archivo> -R danimagan/pdf-editable
 En Windows, desde [Git Bash](https://github.com/git-for-windows/git), con [Rust](https://github.com/rust-lang/rust) 1.100.1 y [Python 3](https://github.com/python/cpython) (para el control de privacidad y las licencias):
 
 ```bash
-git clone https://github.com/danimagan/pdf-editable && cd pdf-editable
+git clone https://github.com/dmgtools/pdf-editable && cd pdf-editable
 git config core.hooksPath herramientas/git-hooks   # control de privacidad en cada commit y push
 herramientas/recursos.sh win-x64                   # descarga PDFium y los modelos de PaddleOCR, y comprueba su SHA-256
 cargo test --workspace

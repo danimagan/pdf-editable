@@ -18,7 +18,7 @@
 ; No cambiar nunca: identifica la app para actualizarla y desinstalarla.
 #define Id "1B005246-899C-4522-B4C2-66F030A1E777"
 #define ClaveDesinstalar "Software\Microsoft\Windows\CurrentVersion\Uninstall\{" + Id + "}_is1"
-#define Web "https://github.com/danimagan/pdf-editable"
+#define Web "https://github.com/dmgtools/pdf-editable"
 
 [Setup]
 AppId={{{#Id}}

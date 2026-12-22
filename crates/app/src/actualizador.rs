@@ -14,9 +14,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-/// Dónde se publican las versiones. Se acepta también la organización, para cuando se mude el repositorio: GitHub manda a
-/// la dirección nueva a quien pregunta en la vieja.
-const REPOSITORIOS: [&str; 2] = ["danimagan/pdf-editable", "dmgtools/pdf-editable"];
+/// Dónde se publican las versiones: se pregunta en el primero. El segundo es donde estaba antes el repositorio, y se sigue
+/// aceptando. Las apps hasta la 2.0.1 preguntan ahí, y GitHub las manda a la dirección nueva.
+const REPOSITORIOS: [&str; 2] = ["dmgtools/pdf-editable", "danimagan/pdf-editable"];
 
 /// Clave pública minisign de las versiones. La secreta nunca está en el repositorio. Si se cambia, las apps ya
 /// instaladas no aceptarán las versiones nuevas.
