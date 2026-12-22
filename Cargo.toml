@@ -4,7 +4,7 @@ members = ["crates/nucleo", "crates/aislado", "crates/cli", "crates/app"]
 exclude = ["prototipos"]
 
 [workspace.package]
-version = "2.0.1"
+version = "2.0.2"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/dmgtools/pdf-editable"

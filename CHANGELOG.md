@@ -2,6 +2,28 @@
 
 Las novedades de cada versión de PDF Editable, con la más reciente arriba.
 
+## 🎉 [2.0.2] - 2026-12-22
+
+El proyecto cambia de dirección en GitHub. La aplicación funciona igual que la 2.0.1.
+
+### 📥 Qué descargar
+
+| Archivo | Para quién | Versiones nuevas |
+|---|---|---|
+| `pdf-editable-2.0.2-windows-x64-instalador.exe` | La mayoría. No pide permisos de administrador | Avisa y, si pulsas **Actualizar**, se actualiza sola |
+| `pdf-editable-2.0.2-windows-x64-portable.zip` | Quien prefiera no instalar nada: se descomprime y se abre `pdf-editable-app.exe` | Avisa, pero hay que descargarlas a mano |
+
+Si ya tienes instalada una versión anterior, se actualiza desde la propia aplicación. Hace falta Windows 10 (versión 1703 o posterior) o Windows 11, de 64 bits.
+
+> ⚠️ **Aviso**
+>
+> Windows SmartScreen puede avisar al abrir la aplicación o su instalador, porque no llevan un certificado comercial de firma. Antes de seguir, puedes [comprobar que la descarga es la original](https://github.com/dmgtools/pdf-editable#-comprobar-la-descarga).
+
+### 🔄 Cambios
+
+- **Dirección nueva:** el proyecto está ahora en [`dmgtools/pdf-editable`](https://github.com/dmgtools/pdf-editable), y ahí busca la aplicación sus actualizaciones. Las versiones anteriores también encuentran esta, porque GitHub las manda a la dirección nueva.
+- **Procedencia de las versiones anteriores:** la 2.0.1 y las anteriores se comprueban con `gh attestation verify <archivo> --owner danimagan`.
+
 ## 🎉 [2.0.1] - 2026-12-21
 
 Actualización de seguridad: pone al día [PDFium](https://pdfium.googlesource.com/pdfium/), el componente que abre los PDF.
