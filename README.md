@@ -1,4 +1,4 @@
-# 📄 PDF Editable
+# <img src="ui/icono/pdf-editable.svg" alt="" width="48" height="48" align="center"> PDF Editable
 
 [![Versión](https://img.shields.io/github/v/release/dmgtools/pdf-editable?label=versi%C3%B3n)](https://github.com/dmgtools/pdf-editable/releases/latest)
 [![Pruebas](https://img.shields.io/github/actions/workflow/status/dmgtools/pdf-editable/pruebas.yml?label=pruebas)](https://github.com/dmgtools/pdf-editable/actions/workflows/pruebas.yml)
