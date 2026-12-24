@@ -1,6 +1,6 @@
 # 🧭 PDF Editable: instrucciones para Claude Code
 
-App para Windows 10 y 11 (64 bits), en [Rust](https://github.com/rust-lang/rust), que convierte PDF digitales o escaneados, en español o catalán, en PDF con el texto editable: cada línea, un campo de formulario. Se usa con ventana o desde la terminal. Los escaneados, desde la 2.0.0, se leen con [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR). El estado por fases está en `README.md`.
+App para Windows 10 y 11 (64 bits), en [Rust](https://github.com/rust-lang/rust), que convierte PDF digitales o escaneados, en español o catalán, en PDF con el texto editable: cada línea, un campo de formulario. Se usa con ventana o desde la terminal. Los escaneados, desde la 2.0.0, se leen con [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR). Cómo está hecha y cómo se compila, para quien la mire desde fuera, está en `docs/NOTAS-TECNICAS.md`.
 
 | Ruta | Qué es |
 |---|---|
