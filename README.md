@@ -16,8 +16,8 @@ Para Windows 10 (versión 1703 o posterior) y Windows 11, de 64 bits. Pulsa un b
 
 | Descarga | Para quién | Versiones nuevas |
 |---|---|---|
-| [![Instalador 2.0.2 para Windows](https://img.shields.io/badge/Windows-Instalador%202.0.2-0078D4?style=for-the-badge)](https://github.com/dmgtools/pdf-editable/releases/download/v2.0.2/pdf-editable-2.0.2-windows-x64-instalador.exe) | La mayoría. Ábrelo y sigue los pasos: no pide permisos de administrador | Avisa y, si pulsas **Actualizar**, se actualiza sola |
-| [![Portable 2.0.2 para Windows](https://img.shields.io/badge/Windows-Portable%202.0.2%20(.zip)-5C2D91?style=for-the-badge)](https://github.com/dmgtools/pdf-editable/releases/download/v2.0.2/pdf-editable-2.0.2-windows-x64-portable.zip) | Quien prefiera no instalar nada. Descomprime el `.zip` y abre `pdf-editable-app.exe` | Avisa, pero hay que descargarlas a mano |
+| [![Instalador 2.1.0 para Windows](https://img.shields.io/badge/Windows-Instalador%202.1.0-0078D4?style=for-the-badge)](https://github.com/dmgtools/pdf-editable/releases/download/v2.1.0/pdf-editable-2.1.0-windows-x64-instalador.exe) | La mayoría. Ábrelo y sigue los pasos: no pide permisos de administrador | Avisa y, si pulsas **Actualizar**, se actualiza sola |
+| [![Portable 2.1.0 para Windows](https://img.shields.io/badge/Windows-Portable%202.1.0%20(.zip)-5C2D91?style=for-the-badge)](https://github.com/dmgtools/pdf-editable/releases/download/v2.1.0/pdf-editable-2.1.0-windows-x64-portable.zip) | Quien prefiera no instalar nada. Descomprime el `.zip` y abre `pdf-editable-app.exe` | Avisa, pero hay que descargarlas a mano |
 
 El instalador ofrece dos casillas opcionales: un icono en el escritorio y la orden `pdf-editable` en cualquier terminal. Las novedades y los demás archivos están en la [página de la última versión](https://github.com/dmgtools/pdf-editable/releases/latest).
 

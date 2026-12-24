@@ -2,7 +2,7 @@
 
 Las novedades de cada versión de PDF Editable, con la más reciente arriba.
 
-## 🎉 [2.1.0] - Sin publicar
+## 🎉 [2.1.0] - 2026-12-24
 
 Lo que mandas desde el Explorador pasa siempre por la lista, y el resumen se puede filtrar y copiar.
 

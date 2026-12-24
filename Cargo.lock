@@ -168,7 +168,7 @@ dependencies = [
 
 [[package]]
 name = "aislado"
-version = "2.0.2"
+version = "2.1.0"
 dependencies = [
  "nucleo",
  "postcard",
@@ -3224,7 +3224,7 @@ dependencies = [
 
 [[package]]
 name = "nucleo"
-version = "2.0.2"
+version = "2.1.0"
 dependencies = [
  "getrandom 0.4.4",
  "image",
@@ -3797,7 +3797,7 @@ dependencies = [
 
 [[package]]
 name = "pdf-editable"
-version = "2.0.2"
+version = "2.1.0"
 dependencies = [
  "aislado",
  "nucleo",
@@ -3805,7 +3805,7 @@ dependencies = [
 
 [[package]]
 name = "pdf-editable-app"
-version = "2.0.2"
+version = "2.1.0"
 dependencies = [
  "aislado",
  "image",
