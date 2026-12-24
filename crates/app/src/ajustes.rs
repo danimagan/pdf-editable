@@ -37,7 +37,6 @@ pub fn de_fabrica() -> Ajustes {
         tema: 0,
         tamano_texto: 0,
         menu_contextual: false,
-        segundo_plano: false,
         actualizaciones: true,
     }
 }
@@ -71,7 +70,6 @@ fn leer(texto: &str) -> Ajustes {
             "tema" => numero(&mut a.tema, |n| (0..3).contains(&n)),
             "tamano_texto" => numero(&mut a.tamano_texto, |n| n == 0 || (80..=225).contains(&n)),
             "menu_contextual" => si_no(&mut a.menu_contextual),
-            "segundo_plano" => si_no(&mut a.segundo_plano),
             "actualizaciones" => si_no(&mut a.actualizaciones),
             _ => {}
         }
@@ -80,12 +78,12 @@ fn leer(texto: &str) -> Ajustes {
 }
 
 fn escribir(a: &Ajustes) -> String {
-    let &Ajustes { max_paginas, enlaces_editables, mantener_clave, si_existe, subcarpetas, abrir_carpeta, limpiar_al_guardar, tema, tamano_texto, menu_contextual, segundo_plano, actualizaciones } = a;
+    let &Ajustes { max_paginas, enlaces_editables, mantener_clave, si_existe, subcarpetas, abrir_carpeta, limpiar_al_guardar, tema, tamano_texto, menu_contextual, actualizaciones } = a;
     format!(
         "{CABECERA}max_paginas = {max_paginas}\nenlaces_editables = {enlaces_editables}\nmantener_clave = {mantener_clave}\n\
          si_existe = {si_existe}\nsubcarpetas = {subcarpetas}\nabrir_carpeta = {abrir_carpeta}\n\
          limpiar_al_guardar = {limpiar_al_guardar}\ntema = {tema}\ntamano_texto = {tamano_texto}\n\
-         menu_contextual = {menu_contextual}\nsegundo_plano = {segundo_plano}\nactualizaciones = {actualizaciones}\n"
+         menu_contextual = {menu_contextual}\nactualizaciones = {actualizaciones}\n"
     )
 }
 
@@ -119,7 +117,6 @@ mod tests {
             tema: 2,
             tamano_texto: 135,
             menu_contextual: true,
-            segundo_plano: true,
             actualizaciones: false,
         };
         assert_eq!(leer(&escribir(&a)), a);
@@ -130,7 +127,7 @@ mod tests {
 
     #[test]
     fn los_valores_raros_no_valen() {
-        let raro = "max_paginas = -1\nsi_existe = 7\nsubcarpetas = quizá\ntema = x\ntamano_texto = 500\nnueva = 3\nsin igual\n";
+        let raro = "max_paginas = -1\nsi_existe = 7\nsubcarpetas = quizá\ntema = x\ntamano_texto = 500\nsegundo_plano = true\nnueva = 3\nsin igual\n";
         assert_eq!(leer(raro), de_fabrica());
     }
 }

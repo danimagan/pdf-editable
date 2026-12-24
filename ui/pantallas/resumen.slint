@@ -2,7 +2,7 @@
 
 import { Button, ListView } from "std-widgets.slint";
 import { BarraSuperior, BotonIcono, Capa, Estilo, Iconos } from "../estilo.slint";
-import { Archivo, Desplazar, Estado, FilaArchivo } from "../tipos.slint";
+import { Archivo, Desplazar, Estado, Estados, FilaArchivo, Tarjeta } from "../tipos.slint";
 
 /// Dónde se han guardado. Si están en varias carpetas, no lleva botón: cada fila tiene el suyo.
 component AvisoGuardados {
@@ -57,12 +57,79 @@ component AvisoGuardados {
     }
 }
 
+/// Cuántos hay de un estado. Al pulsarla, la lista enseña solo esos; otra vez, todos.
+component TarjetaEstado {
+    in property <Tarjeta> tarjeta;
+    in property <bool> elegida;
+    callback pulsada();
+
+    min_width: 104px * Estilo.escala_texto;
+    max_width: 180px * Estilo.escala_texto;
+    horizontal_stretch: 1;
+    accessible_role: button;
+    accessible_label: root.tarjeta.cuantos + " " + Estados.nombre(root.tarjeta.estado, root.tarjeta.cuantos);
+    accessible_checkable: true;
+    accessible_checked: root.elegida;
+    accessible_action_default => { root.pulsada(); }
+    forward_focus: foco;
+
+    Rectangle {
+        border_radius: Estilo.radio_capa;
+        background: Estados.fondo(root.tarjeta.estado);
+        border_width: root.elegida || foco.has_focus ? 2px : 1px;
+        border_color: foco.has_focus ? Estilo.texto : root.elegida ? Estados.color(root.tarjeta.estado) : Estilo.borde_capa;
+        Rectangle {
+            border_radius: parent.border_radius;
+            background: toque.pressed ? Estilo.boton_sutil_pulsado : toque.has_hover ? Estilo.boton_sutil_hover : transparent;
+        }
+    }
+    toque := TouchArea { clicked => { root.pulsada(); } }
+    Tooltip { text: root.elegida ? @markdown("Volver a mostrar todos") : @markdown("Mostrar solo estos"); }
+    foco := FocusScope {
+        // Como en BotonIcono: si no, el primer clic solo daría el foco
+        focus_on_click: false;
+        key_pressed(e) => {
+            if (e.text == " " || e.text == "\n") { root.pulsada(); return accept; }
+            return reject;
+        }
+    }
+    VerticalLayout {
+        padding: 10px;
+        padding_left: 12px;
+        HorizontalLayout {
+            spacing: 8px;
+            Image {
+                cross_axis_self_alignment: center;
+                width: 20px;
+                source: Estados.icono(root.tarjeta.estado);
+                colorize: Estados.color(root.tarjeta.estado);
+            }
+            Text {
+                horizontal_stretch: 1;
+                text: root.tarjeta.cuantos;
+                font_size: Estilo.letra_subtitulo;
+                font_weight: Estilo.peso_fuerte;
+                color: Estilo.texto;
+            }
+        }
+        Text {
+            text: Estados.nombre(root.tarjeta.estado, root.tarjeta.cuantos);
+            font_size: Estilo.letra_secundaria;
+            color: Estilo.texto;
+        }
+    }
+}
+
 /// El aviso y la lista, con Editar y Abrir en cada PDF.
 component ListaGuardados {
     in property <[Archivo]> archivos;
     in property <string> aviso;
     in property <string> carpeta;
     in property <int> paso_pagina;
+    in property <[Tarjeta]> tarjetas;
+    in property <Estado> filtro;
+    in property <bool> filtrando;
+    callback filtrar(Estado);
     changed paso_pagina => {
         lista.content_y = Desplazar.pagina(lista.content_y, lista.visible_height, lista.content_height, root.paso_pagina > 0);
     }
@@ -80,6 +147,23 @@ component ListaGuardados {
             texto: root.aviso;
             carpeta: root.carpeta;
             abrir_carpeta => { root.abrir_carpeta(); }
+        }
+        // Si no caben, se desplazan de lado
+        if root.tarjetas.length > 0 : desliza := Flickable {
+            vertical_stretch: 0;
+            height: fila.preferred_height;
+            content_width: max(self.width, fila.min_width);
+            content_height: self.height;
+            fila := HorizontalLayout {
+                width: desliza.content_width;
+                spacing: 8px;
+                alignment: start;
+                for tarjeta in root.tarjetas : TarjetaEstado {
+                    tarjeta: tarjeta;
+                    elegida: root.filtrando && root.filtro == tarjeta.estado;
+                    pulsada => { root.filtrar(tarjeta.estado); }
+                }
+            }
         }
         Capa {
             vertical_stretch: 1;
@@ -121,6 +205,12 @@ export component PantallaResumen {
     in property <[Archivo]> archivos;
     in property <int> convertidos;
     in property <bool> cancelado;
+    in property <int> total;
+    in property <[Tarjeta]> tarjetas;
+    in property <Estado> filtro;
+    in property <bool> filtrando;
+    callback filtrar(Estado);
+    callback copiar_resumen();
     in property <bool> esperan;
     in property <string> aviso;
     in property <string> carpeta;
@@ -139,13 +229,13 @@ export component PantallaResumen {
             configuracion => { root.configuracion(); }
         }
         // Si han salido todos, ya lo dice el aviso
-        if root.convertidos != root.archivos.length : HorizontalLayout {
+        if root.convertidos != root.total : HorizontalLayout {
             vertical_stretch: 0;
             padding_left: Estilo.margen;
             padding_right: Estilo.margen;
             padding_bottom: 12px;
             Text {
-                text: root.archivos.length == 1 ? "El PDF no se ha convertido." : root.convertidos + " de " + root.archivos.length + " PDF convertidos.";
+                text: root.total == 1 ? "El PDF no se ha convertido." : root.convertidos + " de " + root.total + " PDF convertidos.";
                 font_size: Estilo.letra_cuerpo;
                 color: Estilo.texto_secundario;
                 wrap: word_wrap;
@@ -156,6 +246,10 @@ export component PantallaResumen {
             aviso: root.aviso;
             carpeta: root.carpeta;
             paso_pagina: root.paso_pagina;
+            tarjetas: root.tarjetas;
+            filtro: root.filtro;
+            filtrando: root.filtrando;
+            filtrar(e) => { root.filtrar(e); }
             editar(i) => { root.editar(i); }
             abrir(i) => { root.abrir(i); }
             abrir_carpeta => { root.abrir_carpeta(); }
@@ -167,6 +261,13 @@ export component PantallaResumen {
             padding_top: 12px;
             padding_bottom: 16px;
             spacing: 8px;
+            Button {
+                icon: Iconos.copiar;
+                colorize_icon: true;
+                text: "Copiar resumen";
+                clicked => { root.copiar_resumen(); }
+                Tooltip { text: @markdown("Copiar la lista de PDF con su resultado, para pegarla en otro sitio"); }
+            }
             Rectangle { horizontal_stretch: 1; }
             // Con el aviso, el botón está en él
             if root.aviso == "" : Button {

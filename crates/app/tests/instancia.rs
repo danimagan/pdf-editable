@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
-fn pedido(rutas: &[&str], desde_menu: bool) -> Pedido {
-    Pedido { rutas: rutas.iter().map(PathBuf::from).collect(), desde_menu }
+fn pedido(rutas: &[&str], subcarpetas: Option<bool>) -> Pedido {
+    Pedido { rutas: rutas.iter().map(PathBuf::from).collect(), subcarpetas }
 }
 
 #[test]
@@ -26,7 +26,7 @@ fn la_segunda_se_los_pasa_a_la_primera() {
     let nada = Pedido::default();
     let primera = instancia::arrancar(&nada).expect("no hay otra").expect("se puede bloquear");
     // Otras dos llegan antes de que la primera escuche: esperan
-    let antes: Vec<_> = ["a.pdf", "b.pdf"].map(|r| std::thread::spawn(move || instancia::arrancar(&pedido(&[r], false)).is_none())).into();
+    let antes: Vec<_> = ["a.pdf", "b.pdf"].map(|r| std::thread::spawn(move || instancia::arrancar(&pedido(&[r], None)).is_none())).into();
     std::thread::sleep(Duration::from_millis(200));
     let (mandar, llegan) = channel();
     instancia::escuchar(move |r| mandar.send(r).unwrap());
@@ -38,17 +38,25 @@ fn la_segunda_se_los_pasa_a_la_primera() {
     assert!(ajeno.accept().is_err(), "le ha llegado a otro programa");
 
     // Varias a la vez, con tildes y espacios; y ninguna, que solo trae la ventana delante
-    let varias = pedido(&["/años/nómina de març.pdf", "/otra carpeta"], true);
+    let varias = pedido(&["/años/nómina de març.pdf", "/otra carpeta"], Some(false));
     assert!(instancia::arrancar(&varias).is_none());
     assert_eq!(llega(), varias);
     assert!(instancia::arrancar(&nada).is_none());
     assert_eq!(llega(), nada);
 
+    // Los argumentos: los de ahora, los de los menús contextuales anteriores y ninguno
+    let leidos = |args: &[&str]| Pedido::de_argumentos(args.iter().map(Into::into));
+    let aqui = std::path::absolute("x.pdf").unwrap();
+    assert_eq!(leidos(&["--sin-subcarpetas", "x.pdf"]), Pedido { rutas: vec![aqui.clone()], subcarpetas: Some(false) });
+    assert_eq!(leidos(&["--subcarpetas", "x.pdf"]).subcarpetas, Some(true));
+    assert_eq!(leidos(&["--menu", "x.pdf"]), Pedido { rutas: vec![aqui], subcarpetas: None });
+    assert_eq!(leidos(&[]), nada);
+
     // Sin la clave, no se hace caso
     let apuntado = std::fs::read_to_string(carpeta.join("instancia")).unwrap();
     let puerto: u16 = apuntado.split(' ').next().unwrap().parse().unwrap();
     let mut c = std::net::TcpStream::connect(("127.0.0.1", puerto)).unwrap();
-    c.write_all(format!("{}\0menu\0/intruso.pdf", "0".repeat(32)).as_bytes()).unwrap();
+    c.write_all(format!("{}\0\0/intruso.pdf", "0".repeat(32)).as_bytes()).unwrap();
     c.shutdown(std::net::Shutdown::Write).unwrap();
     let mut respuesta = Vec::new();
     let _ = c.read_to_end(&mut respuesta);
@@ -69,7 +77,7 @@ fn la_segunda_se_los_pasa_a_la_primera() {
     });
     std::thread::sleep(Duration::from_millis(300));
     let empezado = std::time::Instant::now();
-    assert!(instancia::arrancar(&pedido(&["c.pdf"], false)).is_none());
+    assert!(instancia::arrancar(&pedido(&["c.pdf"], Some(true))).is_none());
     assert_eq!(llega().rutas, [PathBuf::from("c.pdf")]);
     assert!(empezado.elapsed() < Duration::from_secs(2), "{:?}", empezado.elapsed());
     assert!(hilo.join().unwrap() < Duration::from_secs(6));
@@ -79,7 +87,7 @@ fn la_segunda_se_los_pasa_a_la_primera() {
     {
         use std::os::unix::ffi::OsStrExt;
         let raro = PathBuf::from(std::ffi::OsStr::from_bytes(b"/n\xFFmina.pdf"));
-        assert!(instancia::arrancar(&Pedido { rutas: vec![raro], desde_menu: false }).is_none());
+        assert!(instancia::arrancar(&Pedido { rutas: vec![raro], subcarpetas: None }).is_none());
         assert_eq!(llega().rutas, [PathBuf::from("/n\u{FFFD}mina.pdf")]);
     }
 

@@ -8,6 +8,7 @@
 //! proceso, aunque falle.
 
 use crate::ajustes;
+use std::ffi::OsString;
 use std::fs::{File, TryLockError};
 use std::hash::{BuildHasher, Hasher, RandomState};
 use std::io::{Read, Write};
@@ -19,6 +20,9 @@ use std::time::{Duration, Instant};
 
 /// Lo que se espera a que la ventana escuche.
 const ESPERA: Duration = Duration::from_secs(15);
+/// Los argumentos de los menús de las carpetas, que van igual de una ventana a otra.
+pub const CON: &str = "--subcarpetas";
+pub const SIN: &str = "--sin-subcarpetas";
 const PLAZO: Duration = Duration::from_secs(3);
 /// Lo que pueden ocupar las rutas.
 const MAXIMO: usize = 4 << 20;
@@ -33,8 +37,20 @@ static CERRANDO: AtomicBool = AtomicBool::new(false);
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Pedido {
     pub rutas: Vec<PathBuf>,
-    /// Viene del menú contextual: según la configuración, se convierte sin ventana.
-    pub desde_menu: bool,
+    /// Si se entra en las subcarpetas. Sin nada, lo que diga la configuración.
+    pub subcarpetas: Option<bool>,
+}
+
+impl Pedido {
+    /// Lo que se pide al abrir la app: `[--subcarpetas | --sin-subcarpetas] [<pdf | carpeta>...]`.
+    pub fn de_argumentos(args: impl IntoIterator<Item = OsString>) -> Pedido {
+        // `--menu` lo ponían los menús contextuales de la 2.0.2 y las anteriores: ya no cambia nada
+        let mut args = args.into_iter().filter(|a| a != "--menu").peekable();
+        let subcarpetas = args.next_if(|a| a == CON || a == SIN).map(|a| a == CON);
+        // Enteras: la ventana que las reciba puede tener otra carpeta de trabajo
+        let rutas = args.map(|a| std::path::absolute(&a).unwrap_or_else(|_| a.into())).collect();
+        Pedido { rutas, subcarpetas }
+    }
 }
 
 /// Mientras vive, esta es la ventana de la app.
@@ -77,7 +93,7 @@ pub fn arrancar(pedido: &Pedido) -> Option<Option<Principal>> {
     }
 }
 
-/// Le da el pedido a la ventana abierta, si contesta: la clave, si es del menú y las rutas, separados con ceros.
+/// Le da el pedido a la ventana abierta, si contesta: la clave, si se entra en las subcarpetas y las rutas, separados con ceros.
 fn pasar(pedido: &Pedido) -> Option<()> {
     let apuntado = std::fs::read_to_string(archivo()?).ok()?;
     let (puerto, clave) = apuntado.trim().split_once(' ')?;
@@ -85,7 +101,12 @@ fn pasar(pedido: &Pedido) -> Option<()> {
     c.set_read_timeout(Some(PLAZO)).ok()?;
     c.set_write_timeout(Some(PLAZO)).ok()?;
     let mut mensaje = clave.as_bytes().to_vec();
-    mensaje.extend(if pedido.desde_menu { b"\0menu" } else { b"\0    " });
+    mensaje.push(0);
+    mensaje.extend(match pedido.subcarpetas {
+        Some(true) => CON.as_bytes(),
+        Some(false) => SIN.as_bytes(),
+        None => b"",
+    });
     for r in &pedido.rutas {
         mensaje.push(0);
         // Si el nombre tiene algo que no es texto, llega cambiado: la ventana dirá que no encuentra el archivo
@@ -154,14 +175,19 @@ fn leer(mut c: TcpStream, clave: &str) -> Option<Pedido> {
         }
     }
     let mut partes = datos.strip_prefix(&[0])?.split(|b| *b == 0);
-    let desde_menu = partes.next()? == b"menu";
+    // Lo que no se conoce, como si no se dijera: puede venir de otra versión de la app
+    let subcarpetas = match partes.next()? {
+        p if p == CON.as_bytes() => Some(true),
+        p if p == SIN.as_bytes() => Some(false),
+        _ => None,
+    };
     let rutas = partes.map(|p| PathBuf::from(String::from_utf8_lossy(p).into_owned())).collect();
     // Al cerrarse no contesta: la otra lo vuelve a intentar hasta ser ella la principal
     if CERRANDO.load(Ordering::SeqCst) {
         return None;
     }
     c.write_all(b"ok").ok()?;
-    Some(Pedido { rutas, desde_menu })
+    Some(Pedido { rutas, subcarpetas })
 }
 
 /// Al salir, antes de soltar el bloqueo: deja de atender y borra lo apuntado, si sigue siendo lo suyo.

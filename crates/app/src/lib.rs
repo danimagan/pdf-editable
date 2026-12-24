@@ -5,7 +5,6 @@ slint::include_modules!();
 pub mod actualizaciones;
 pub mod actualizador;
 pub mod ajustes;
-mod bandeja;
 pub mod desinstalar;
 pub mod editor;
 pub mod instancia;

@@ -2,7 +2,7 @@
 
 import { Button, CheckBox, LineEdit, Palette } from "std-widgets.slint";
 import { Dialogo, Estilo } from "estilo.slint";
-import { Actualizacion, Ajustes, Archivo, Pantalla } from "tipos.slint";
+import { Actualizacion, Ajustes, Archivo, Estado, Pantalla, Tarjeta } from "tipos.slint";
 import { PantallaInicio } from "pantallas/inicio.slint";
 import { PantallaLista } from "pantallas/lista.slint";
 import { PantallaConvirtiendo } from "pantallas/convirtiendo.slint";
@@ -11,9 +11,7 @@ import { PantallaConfiguracion } from "pantallas/configuracion.slint";
 import { PantallaAcerca } from "pantallas/acerca.slint";
 
 export * from "editor.slint";
-export { Bandeja } from "bandeja.slint";
-export { Actualizacion, Ajustes, Archivo, Pantalla }
-export { Estado } from "tipos.slint";
+export { Actualizacion, Ajustes, Archivo, Estado, Pantalla, Tarjeta }
 
 export component Ventana inherits Window {
     title: "PDF Editable";
@@ -45,6 +43,11 @@ export component Ventana inherits Window {
     in property <bool> esperan;
     in property <int> convertidos;
     in property <bool> cancelado;
+    /// Cuántos hay en el resumen, aunque se vean solo los de una tarjeta.
+    in property <int> total;
+    in property <[Tarjeta]> tarjetas;
+    in property <Estado> filtro;
+    in property <bool> filtrando;
 
     // Lo convertido desde que se abrió la app, y dónde está lo que se enseña (sin carpeta, si hay varias)
     in property <[Archivo]> guardados;
@@ -79,6 +82,8 @@ export component Ventana inherits Window {
     callback abrir(int);
     callback abrir_carpeta();
     callback abrir_su_carpeta(int);
+    callback filtrar(Estado);
+    callback copiar_resumen();
     callback ver_guardados();
     callback ajustes_cambiados();
     callback abrir_enlace(string);
@@ -102,6 +107,21 @@ export component Ventana inherits Window {
     changed clave_de => {
         root.clave_para_todos = false;
         if (root.clave_de == "") { atajos.focus(); }
+    }
+
+    // Solo para copiar: Slint llega al portapapeles desde un campo de texto
+    portapapeles := TextInput {
+        visible: false;
+        width: 0px;
+        height: 0px;
+        single_line: false;
+        accessible_role: none;
+    }
+    public function al_portapapeles(texto: string) {
+        portapapeles.text = texto;
+        portapapeles.select_all();
+        portapapeles.copy();
+        portapapeles.text = "";
     }
 
     // Cambia en cada RePág (negativo) o AvPág (positivo), y la pantalla que se ve se desplaza
@@ -178,6 +198,12 @@ export component Ventana inherits Window {
             if root.pantalla == Pantalla.resumen : PantallaResumen {
                 archivos: root.archivos;
                 convertidos: root.convertidos;
+                total: root.total;
+                tarjetas: root.tarjetas;
+                filtro: root.filtro;
+                filtrando: root.filtrando;
+                filtrar(e) => { root.filtrar(e); }
+                copiar_resumen => { root.copiar_resumen(); }
                 cancelado: root.cancelado;
                 esperan: root.esperan;
                 aviso: root.aviso_guardados;

@@ -151,17 +151,9 @@ export component PantallaConfiguracion {
                     FilaInterruptor {
                         icono: Iconos.menu;
                         titulo: "«Hacer PDF editable» en el menú contextual";
-                        descripcion: "Al pulsar un PDF o una carpeta con el botón derecho. En Windows 11, dentro de «Mostrar más opciones»";
+                        descripcion: "Al pulsar un PDF, una carpeta o una unidad con el botón derecho. En Windows 11, dentro de «Mostrar más opciones»";
                         puesto: root.ajustes.menu_contextual;
                         cambiar(v) => { root.ajustes.menu_contextual = v; root.cambiados(); }
-                    }
-                    if root.ajustes.menu_contextual : FilaLista {
-                        icono: Iconos.convirtiendo;
-                        titulo: "Al usar el menú contextual";
-                        descripcion: "En segundo plano, se convierte sin abrir la ventana y Windows avisa al terminar";
-                        opciones: ["Abrir la ventana", "Convertir en segundo plano"];
-                        elegida: root.ajustes.segundo_plano ? 1 : 0;
-                        cambiar(i) => { root.ajustes.segundo_plano = i == 1; root.cambiados(); }
                     }
                     FilaLista {
                         icono: Iconos.tema;

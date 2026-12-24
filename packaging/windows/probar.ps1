@@ -23,6 +23,7 @@ $Aislado = "$env:LOCALAPPDATA\Packages\dmgtools.pdf-editable.aislado"
 $Id = (Select-String -Path "$PSScriptRoot\instalador.iss" -Pattern '^#define Id "(.+)"').Matches[0].Groups[1].Value
 $Clave = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{$Id}_is1"
 $Menu = 'HKCU:\Software\Classes\SystemFileAssociations\.pdf\shell\pdf-editable\command'
+$MenuCarpetas = 'HKCU:\Software\Classes\Directory\Background\shell\pdf-editable\shell'
 $Callado = '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART'
 if (Test-Path $Clave) { throw 'PDF Editable ya está instalado: desinstálalo antes de esta prueba' }
 
@@ -106,7 +107,8 @@ try {
     $app = Start-Process $Exe -PassThru
     $editor = Start-Process $Exe -ArgumentList '--editar' -PassThru
     Start-Sleep -Seconds 4
-    if ($Todo) { Comprobar ((Get-ItemProperty $Menu).'(default)' -eq "`"$Exe`" --menu `"%1`"") 'Menú contextual puesto' }
+    if ($Todo) { Comprobar ((Get-ItemProperty $Menu).'(default)' -eq "`"$Exe`" `"%1`"") 'Menú contextual puesto' }
+    if ($Todo) { Comprobar ((Get-ItemProperty "$MenuCarpetas\2-con\command").'(default)' -eq "`"$Exe`" --subcarpetas `"%V\.`"") 'También en el fondo de las carpetas, con o sin subcarpetas' }
     (Get-Item "$Dir\LICENSE").LastWriteTime = '2000-01-01'
     Remove-Item "$Dir\LICENCIAS-DE-TERCEROS.txt"
     $nuevo = Start-Process $Instalador -ArgumentList ($Callado + '/SP-' + '/REABRIR=1' + "/LOG=`"$Tmp\actualizacion.log`"") -PassThru
@@ -129,7 +131,7 @@ try {
     Desinstalar
     Comprobar ((Get-ChildItem $Config).Name -eq 'config.toml') 'De la configuración solo queda config.toml'
     Comprobar ((& $entorno) -eq $path) 'El PATH, como estaba'
-    if ($Todo) { Comprobar (-not (Test-Path $Menu)) 'Sin menú contextual' }
+    if ($Todo) { Comprobar (-not (Test-Path $Menu) -and -not (Test-Path $MenuCarpetas)) 'Sin menú contextual' }
 
     Comprobar ((Instalar) -eq 0) 'Se vuelve a instalar'
     Desinstalar '/BORRARCONFIGURACION=1'

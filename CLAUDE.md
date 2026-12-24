@@ -8,7 +8,7 @@ App para Windows 10 y 11 (64 bits), en [Rust](https://github.com/rust-lang/rust)
 | `crates/aislado` | Abre cada PDF en otro proceso sin permisos: el mismo ejecutable, que se lanza a sí mismo con `--aislado` |
 | `crates/cli` | Ejecutable de terminal `pdf-editable` |
 | `crates/app` | La app con ventanas, `pdf-editable-app`, con [Slint](https://github.com/slint-ui/slint): la principal, que convierte, y la del editor de campos |
-| `ui` | `app.slint` (ventana principal), `pantallas/` (las suyas), `editor.slint`, `tipos.slint` (lo que comparten las pantallas), `estilo.slint`, `bandeja.slint` (el icono junto al reloj), `iconos/` (los de los botones) e `icono/` (el de la app, `pdf-editable.svg`, y el de las ventanas del editor, `editor.svg`; para tamaños pequeños, `pdf-editable-pequeno.svg`, que es también el de junto al reloj, y `editor-pequeno.svg`) |
+| `ui` | `app.slint` (ventana principal), `pantallas/` (las suyas), `editor.slint`, `tipos.slint` (lo que comparten las pantallas), `estilo.slint`, `iconos/` (los de los botones) e `icono/` (el de la app, `pdf-editable.svg`, y el de las ventanas del editor, `editor.svg`; para tamaños pequeños, `pdf-editable-pequeno.svg` y `editor-pequeno.svg`) |
 | `tests/corpus` | PDF inventados y su `SHA256SUMS`, los únicos que admite el control de privacidad |
 | `herramientas` | Recursos, corpus, licencias de terceros, control de privacidad y hooks de git |
 | `packaging/windows` | El instalador, con [Inno Setup](https://github.com/jrsoftware/issrc) (`instalador.iss`), el script que lo crea junto con el `.zip` portable, en `dist/` (`empaquetar.ps1`), y el que prueba los dos (`probar.ps1`) |
@@ -45,14 +45,13 @@ App para Windows 10 y 11 (64 bits), en [Rust](https://github.com/rust-lang/rust)
 
 | Módulo de `crates/app/src` | Qué hace |
 |---|---|
-| `main.rs` | Los argumentos: `[<pdf \| carpeta>...]` añade a la lista; `--menu <pdf \| carpeta>...`, lo mismo desde el menú contextual, en segundo plano si así está en Configuración; `--editar [<pdf>]` abre solo el editor; `--desinstalar [--con-configuracion]` quita lo que la app deja en Windows |
+| `main.rs` | Los argumentos: `[--subcarpetas \| --sin-subcarpetas] [<pdf \| carpeta>...]` añade a la lista (las opciones, que usa el menú contextual, mandan sobre la configuración); `--menu`, que ponía el menú contextual hasta la 2.0.2, se acepta y no hace nada; `--editar [<pdf>]` abre solo el editor; `--desinstalar [--con-configuracion]` quita lo que la app deja en Windows |
 | `principal.rs` | La ventana principal, lo que se suelta en ella, lo que le pasan las otras y las ventanas del editor que abre |
 | `instancia.rs` | Una sola ventana: las que se abren después le pasan sus PDF y se cierran |
-| `trabajo.rs` | La lista: revisa los PDF, los convierte en otro hilo y escribe lo que dice cada fila. En segundo plano convierte solo, sin esperar al botón. Cada contraseña se usa solo en su PDF, salvo que se marque probarla en los demás |
-| `bandeja.rs` | El segundo plano: el icono junto al reloj, que al terminar se queda hasta que se abre el resumen o se cierra, y el aviso de Windows |
+| `trabajo.rs` | La lista: revisa los PDF, los convierte en otro hilo y escribe lo que dice cada fila. Nada se convierte hasta que se pulsa **Convertir**, venga de donde venga. También, las tarjetas del resumen, que filtran la lista, y el texto de **Copiar resumen**. Cada contraseña se usa solo en su PDF, salvo que se marque probarla en los demás |
 | `ajustes.rs` | La configuración, en `%APPDATA%\PDF Editable\config.toml` |
 | `sistema.rs` | Lo que se pide a Windows: abrir archivos y carpetas, el tamaño del texto y el icono de las ventanas |
-| `integracion.rs` | El menú contextual «Hacer PDF editable», en el registro del usuario |
+| `integracion.rs` | El menú contextual «Hacer PDF editable», en el registro del usuario: directo en los PDF y, en carpetas, fondo de carpeta y unidades, con «Solo esta carpeta» y «Con subcarpetas». Se reescribe al abrir la app |
 | `desinstalar.rs` | Lo que hace `--desinstalar`, que lanza el desinstalador: quita el menú contextual, la identidad del proceso aislado y los archivos de trabajo. La configuración, solo si se pide |
 | `actualizador.rs` | El actualizador, sin ventana: busca la última versión en GitHub, la descarga y comprueba la suma SHA-256 y la firma [minisign](https://github.com/jedisct1/minisign) |
 | `actualizaciones.rs` | El aviso de Inicio y las filas de Configuración. Instala cuando no se está convirtiendo ni hay editores abiertos, y solo si la app se puso con el instalador (archivo `instalacion` junto al ejecutable); si no, abre la página de la versión |

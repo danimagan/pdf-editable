@@ -1,7 +1,12 @@
-//! «Hacer PDF editable» en el menú contextual de los PDF y de las carpetas.
+//! «Hacer PDF editable» en el menú contextual: directo en los PDF y, en las carpetas, el fondo de una carpeta abierta y las
+//! unidades, con «Solo esta carpeta» y «Con subcarpetas».
 //!
 //! Va en el registro del usuario (`HKCU\Software\Classes`), sin permisos de administrador, y apunta a este ejecutable.
-//! Solo se toca si se activa en Configuración.
+//! Solo se toca si está activado en Configuración. Entonces se vuelve a escribir cada vez que se abre la app, por si el
+//! ejecutable ha cambiado de sitio.
+
+#[cfg(windows)]
+use crate::instancia::{CON, SIN};
 
 /// Pone o quita el menú.
 #[cfg(windows)]
@@ -39,32 +44,49 @@ pub fn menu_contextual(_puesto: bool) -> std::io::Result<()> {
 
 #[cfg(windows)]
 const CLASES: &str = r"Software\Classes";
-/// En los PDF, sea cual sea el programa que los abre, y en las carpetas.
+/// En los PDF, sea cual sea el programa que los abre.
 #[cfg(windows)]
-const DONDE: [&str; 2] = [r"SystemFileAssociations\.pdf\shell\pdf-editable", r"Directory\shell\pdf-editable"];
+const PDF: &str = r"SystemFileAssociations\.pdf\shell\pdf-editable";
+/// En las carpetas, el fondo de la que está abierta y las unidades, con lo que Windows cambia por la ruta. La de una unidad
+/// acaba en «\», y pegada a las comillas las anularía: el punto lo evita y no cambia la carpeta.
+#[cfg(windows)]
+const CARPETAS: [(&str, &str); 3] = [(r"Directory\shell\pdf-editable", "%1"), (r"Directory\Background\shell\pdf-editable", r"%V\."), (r"Drive\shell\pdf-editable", r"%1\.")];
 
 #[cfg(windows)]
 fn poner_menu(clases: &str, exe: &str) -> std::io::Result<()> {
-    for d in DONDE {
-        let clave = format!(r"{clases}\{d}");
-        registro::poner(&clave, "MUIVerb", "Hacer PDF editable")?;
-        registro::poner(&clave, "Icon", &format!("\"{exe}\",0"))?;
+    let entrada = |clave: &str| {
+        registro::poner(clave, "MUIVerb", "Hacer PDF editable")?;
+        registro::poner(clave, "Icon", &format!("\"{exe}\",0"))?;
         // Sin esto, el menú no sale si se eligen más de 15 archivos
-        registro::poner(&clave, "MultiSelectModel", "Player")?;
-        registro::poner(&format!(r"{clave}\command"), "", &format!("\"{exe}\" --menu \"%1\""))?;
+        registro::poner(clave, "MultiSelectModel", "Player")
+    };
+    let pdf = format!(r"{clases}\{PDF}");
+    entrada(&pdf)?;
+    registro::poner(&format!(r"{pdf}\command"), "", &format!("\"{exe}\" \"%1\""))?;
+    for (d, ruta) in CARPETAS {
+        let clave = format!(r"{clases}\{d}");
+        // La orden de la 2.0.2 y las anteriores, que no tenían submenú
+        registro::quitar(&format!(r"{clave}\command"));
+        entrada(&clave)?;
+        registro::poner(&clave, "SubCommands", "")?;
+        for (sub, texto, opcion) in [("1-solo", "Solo esta carpeta", SIN), ("2-con", "Con subcarpetas", CON)] {
+            registro::poner(&format!(r"{clave}\shell\{sub}"), "MUIVerb", texto)?;
+            registro::poner(&format!(r"{clave}\shell\{sub}\command"), "", &format!("\"{exe}\" {opcion} \"{ruta}\""))?;
+        }
     }
     Ok(())
 }
 
+/// Lo dice la orden de los PDF, que está en todas las versiones.
 #[cfg(windows)]
 fn es_de(clases: &str, exe: &str) -> bool {
     let inicio = format!("\"{exe}\" ").to_lowercase();
-    DONDE.iter().any(|d| registro::leer(&format!(r"{clases}\{d}\command"), "").is_some_and(|o| o.to_lowercase().starts_with(&inicio)))
+    registro::leer(&format!(r"{clases}\{PDF}\command"), "").is_some_and(|o| o.to_lowercase().starts_with(&inicio))
 }
 
 #[cfg(windows)]
 fn quitar_menu(clases: &str) {
-    for d in DONDE {
+    for d in std::iter::once(PDF).chain(CARPETAS.map(|(d, _)| d)) {
         registro::quitar(&format!(r"{clases}\{d}"));
     }
 }
@@ -110,16 +132,22 @@ mod tests {
     #[test]
     fn se_pone_y_se_quita() {
         const PRUEBA: &str = r"Software\PDF Editable (pruebas)";
+        let lee = |clave: &str, nombre: &str| registro::leer(&format!(r"{PRUEBA}\{clave}"), nombre);
+        // Lo que dejaba la 2.0.2 en las carpetas
+        registro::poner(&format!(r"{PRUEBA}\{}\command", CARPETAS[0].0), "", r#""C:\Mis programas\app.exe" --menu "%1""#).unwrap();
         poner_menu(PRUEBA, r"C:\Mis programas\app.exe").unwrap();
-        for d in DONDE {
-            let clave = format!(r"{PRUEBA}\{d}");
-            assert_eq!(registro::leer(&clave, "MUIVerb").as_deref(), Some("Hacer PDF editable"));
-            assert_eq!(registro::leer(&format!(r"{clave}\command"), "").as_deref(), Some(r#""C:\Mis programas\app.exe" --menu "%1""#));
+        assert_eq!(lee(PDF, "MUIVerb").as_deref(), Some("Hacer PDF editable"));
+        assert_eq!(lee(&format!(r"{PDF}\command"), "").as_deref(), Some(r#""C:\Mis programas\app.exe" "%1""#));
+        for (d, ruta) in CARPETAS {
+            assert_eq!((lee(d, "MUIVerb").as_deref(), lee(d, "SubCommands").as_deref()), (Some("Hacer PDF editable"), Some("")));
+            assert_eq!(lee(&format!(r"{d}\command"), ""), None);
+            assert_eq!(lee(&format!(r"{d}\shell\1-solo\command"), ""), Some(format!(r#""C:\Mis programas\app.exe" --sin-subcarpetas "{ruta}""#)));
+            assert_eq!(lee(&format!(r"{d}\shell\2-con\command"), ""), Some(format!(r#""C:\Mis programas\app.exe" --subcarpetas "{ruta}""#)));
         }
         assert!(es_de(PRUEBA, r"c:\mis programas\APP.exe") && !es_de(PRUEBA, r"C:\otra\app.exe"));
         quitar_menu(PRUEBA);
         assert!(!es_de(PRUEBA, r"C:\Mis programas\app.exe"));
-        assert!(DONDE.iter().all(|d| registro::leer(&format!(r"{PRUEBA}\{d}"), "MUIVerb").is_none()));
+        assert!(std::iter::once(PDF).chain(CARPETAS.map(|(d, _)| d)).all(|d| lee(d, "MUIVerb").is_none()));
         registro::quitar(PRUEBA);
     }
 }

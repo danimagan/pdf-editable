@@ -4,7 +4,7 @@ use crate::editor::{self, Control};
 use crate::instancia::{self, Pedido};
 use crate::sistema::Icono;
 use crate::trabajo::Trabajo;
-use crate::{Ajustes, Ventana, VentanaEditor, actualizaciones, ajustes, bandeja, integracion, sistema};
+use crate::{Ajustes, Ventana, VentanaEditor, actualizaciones, ajustes, integracion, sistema};
 use aislado::Taller;
 use nucleo::Error;
 use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
@@ -24,7 +24,7 @@ pub struct Principal {
     taller: Result<Taller, Error>,
     editores: Rc<RefCell<Vec<(VentanaEditor, Control)>>>,
     /// Lo que está llegando, hasta que se junta.
-    llegados: Rc<RefCell<Vec<PathBuf>>>,
+    llegados: Rc<RefCell<Vec<Pedido>>>,
     /// Si el menú contextual está puesto.
     con_menu: Rc<Cell<bool>>,
 }
@@ -73,9 +73,10 @@ pub fn preparar(v: &Ventana, taller: Result<Taller, Error>) -> Principal {
     conectar!(on_abrir_su_carpeta, |c, i| if let Some(r) = c.trabajo.resultado(i) {
         sistema::ensenar(&r);
     });
+    conectar!(on_filtrar, |c, e| c.trabajo.filtrar(e));
+    conectar!(on_copiar_resumen, |c| c.ver().invoke_al_portapapeles(c.trabajo.resumen_en_texto().into()));
     conectar!(on_ver_guardados, |c| c.trabajo.ver_guardados());
     conectar!(on_ajustes_cambiados, |c| c.ajustes_cambiados());
-    p.trabajo.al_avanzar_solo(bandeja::paso);
     v.on_abrir_enlace(|e| {
         if e.starts_with("https://") {
             sistema::abrir(e.as_str().as_ref());
@@ -96,7 +97,7 @@ impl Principal {
 
     /// Añade PDF o carpetas a la lista.
     pub fn anadir(&self, rutas: Vec<PathBuf>) {
-        self.trabajo.anadir(rutas);
+        self.trabajo.anadir(vec![Pedido { rutas, subcarpetas: None }]);
     }
 
     /// Diálogo de Windows para elegir PDF o carpetas, sin parar la ventana.
@@ -105,7 +106,8 @@ impl Principal {
         let t = self.trabajo.clone();
         let _ = slint::spawn_local(async move {
             let elegidos = if carpetas { dialogo.set_title("Elegir carpeta").pick_folders().await } else { dialogo.set_title("Elegir PDF").add_filter("PDF", &["pdf"]).pick_files().await };
-            t.anadir(elegidos.unwrap_or_default().iter().map(|a| a.path().to_path_buf()).collect());
+            let rutas = elegidos.unwrap_or_default().iter().map(|a| a.path().to_path_buf()).collect();
+            t.anadir(vec![Pedido { rutas, subcarpetas: None }]);
         });
     }
 
@@ -184,47 +186,25 @@ impl Principal {
     }
 
     /// Espera a que lleguen todos y los añade juntos.
-    fn juntar(&self, rutas: impl IntoIterator<Item = PathBuf>) {
+    fn juntar(&self, pedido: Pedido) {
+        if pedido.rutas.is_empty() {
+            return;
+        }
         let primero = self.llegados.borrow().is_empty();
-        self.llegados.borrow_mut().extend(rutas);
-        if primero && !self.llegados.borrow().is_empty() {
+        self.llegados.borrow_mut().push(pedido);
+        if primero {
             let p = self.clone();
-            Timer::single_shot(ESPERA, move || {
-                let rutas = p.llegados.take();
-                if bandeja::puesta() { p.convertir_solo(rutas) } else { p.anadir(rutas) }
-            });
+            Timer::single_shot(ESPERA, move || p.trabajo.anadir(p.llegados.take()));
         }
     }
 
-    /// Convierte unos PDF sin esperar a que se pulse el botón.
-    #[doc(hidden)]
-    pub fn convertir_solo(&self, rutas: Vec<PathBuf>) {
-        self.trabajo.convertir_solo(rutas);
-    }
-
-    /// Añade lo que se pide y se pone delante. Si viene del menú contextual, no hay ventana y así está en Configuración,
-    /// lo convierte con solo el icono junto al reloj.
+    /// Añade lo que se pide a la lista, venga de donde venga, y se pone delante: nada se convierte hasta que se pulsa el
+    /// botón.
     pub fn atender(&self, pedido: Pedido) {
-        let v = self.ver();
-        let sin_ventana = pedido.desde_menu && v.get_ajustes().segundo_plano && !pedido.rutas.is_empty() && !v.window().is_visible();
-        let (p, q, t) = (self.clone(), self.clone(), self.trabajo.clone());
-        let visto = move || t.visto();
-        if !sin_ventana || !bandeja::poner(move || p.ensenar(), move || q.trabajo.cancelar_solo(), visto) {
-            self.ensenar();
-        }
-        self.juntar(pedido.rutas);
-    }
-
-    /// Enseña la ventana, delante. El icono junto al reloj ya no hace falta.
-    fn ensenar(&self) {
-        self.trabajo.visto();
         let _ = self.ver().show();
         sistema::poner_icono(&self.ver(), Icono::App);
         delante(self.ver().window());
-        // Se puede haber pedido desde su propio menú: se quita cuando termine de atenderlo
-        if bandeja::puesta() {
-            let _ = slint::invoke_from_event_loop(bandeja::quitar);
-        }
+        self.juntar(pedido);
     }
 
     /// Atiende a las que se abran después. Además, vuelve a apuntar el
@@ -259,7 +239,7 @@ impl Principal {
                 WindowEvent::DroppedFile(ruta) => {
                     v.set_arrastrando(false);
                     if v.get_admite_soltar() {
-                        p.juntar([ruta.clone()]);
+                        p.juntar(Pedido { rutas: vec![ruta.clone()], subcarpetas: None });
                     }
                 }
                 _ => {}

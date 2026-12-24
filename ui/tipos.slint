@@ -17,6 +17,9 @@ export enum Estado {
 /// `guardado` dice cómo se llama el PDF editable, cuando ya está hecho.
 export struct Archivo { nombre: string, carpeta: string, estado: Estado, detalle: string, guardado: string }
 
+/// Cuántos PDF del resumen están en un estado.
+export struct Tarjeta { estado: Estado, cuantos: int }
+
 /// Los índices siguen el orden de cada lista desplegable.
 export struct Ajustes {
     max_paginas: int,          // 0, sin límite
@@ -29,7 +32,6 @@ export struct Ajustes {
     tema: int,                 // 0 sistema · 1 claro · 2 oscuro
     tamano_texto: int,         // 0 el del sistema · si no, el porcentaje (80-225)
     menu_contextual: bool,
-    segundo_plano: bool,       // lo que llega del menú contextual se convierte sin ventana
     actualizaciones: bool,     // se buscan al abrir
 }
 
@@ -65,6 +67,23 @@ export global Estados {
         if (e == Estado.error) { return Estilo.error; }
         if (e == Estado.listo || e == Estado.firmado || e == Estado.convirtiendo) { return Estilo.acento; }
         return Estilo.neutro;
+    }
+    public pure function fondo(e: Estado) -> brush {
+        if (e == Estado.protegido || e == Estado.limite || e == Estado.escaneado || e == Estado.revisar) { return Estilo.aviso_fondo; }
+        if (e == Estado.convertido) { return Estilo.exito_fondo; }
+        if (e == Estado.error) { return Estilo.error_fondo; }
+        return Estilo.neutro_fondo;
+    }
+    /// En las tarjetas del resumen, debajo de cuántos hay.
+    public pure function nombre(e: Estado, cuantos: int) -> string {
+        if (e == Estado.convertido) { return cuantos == 1 ? "Convertido" : "Convertidos"; }
+        if (e == Estado.revisar) { return "Para revisar"; }
+        if (e == Estado.ya_existe) { return cuantos == 1 ? "Ya existía" : "Ya existían"; }
+        if (e == Estado.protegido) { return "Con contraseña"; }
+        if (e == Estado.limite) { return cuantos == 1 ? "Demasiado largo" : "Demasiado largos"; }
+        if (e == Estado.escaneado) { return "Sin texto"; }
+        if (e == Estado.error) { return cuantos == 1 ? "Error" : "Errores"; }
+        return "Sin convertir";
     }
 }
 

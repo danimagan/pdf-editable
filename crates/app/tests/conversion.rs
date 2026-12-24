@@ -2,7 +2,7 @@
 
 use pdf_editable_app::{Ajustes, Estado, Pantalla, Ventana, instancia::Pedido, principal};
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
-use slint::platform::{EventLoopProxy, Key, Platform, PointerEventButton, WindowAdapter, WindowEvent};
+use slint::platform::{Clipboard, EventLoopProxy, Key, Platform, PointerEventButton, WindowAdapter, WindowEvent};
 use slint::{ComponentHandle, EventLoopError, LogicalPosition, Model, PhysicalSize, PlatformError, Rgb8Pixel, SharedPixelBuffer};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
@@ -30,7 +30,10 @@ impl EventLoopProxy for Buzon {
 /// Cada ventana que se abre, en orden.
 type Ventanas = Rc<RefCell<Vec<Rc<MinimalSoftwareWindow>>>>;
 
-struct SinPantalla(Ventanas, Sender<Encargo>);
+/// Lo último que se ha copiado.
+type Copiado = Rc<RefCell<String>>;
+
+struct SinPantalla(Ventanas, Sender<Encargo>, Copiado);
 
 impl Platform for SinPantalla {
     fn create_window_adapter(&self) -> Result<Rc<dyn WindowAdapter>, PlatformError> {
@@ -40,6 +43,9 @@ impl Platform for SinPantalla {
     }
     fn new_event_loop_proxy(&self) -> Option<Box<dyn EventLoopProxy>> {
         Some(Box::new(Buzon(self.1.clone())))
+    }
+    fn set_clipboard_text(&self, texto: &str, _: Clipboard) {
+        self.2.replace(texto.into());
     }
 }
 
@@ -146,7 +152,8 @@ fn de_soltarlos_al_resumen() {
 
     let ventanas = Ventanas::default();
     let (mandar, encargos) = channel();
-    slint::platform::set_platform(Box::new(SinPantalla(ventanas.clone(), mandar))).unwrap();
+    let copiado = Copiado::default();
+    slint::platform::set_platform(Box::new(SinPantalla(ventanas.clone(), mandar, copiado.clone()))).unwrap();
     let v = Ventana::new().unwrap();
     let taller = aislado::Taller { programa: env!("CARGO_BIN_EXE_pdf-editable-app").into(), pdfium: nucleo::buscar_pdfium(None).unwrap() };
     let control = principal::preparar(&v, Ok(taller));
@@ -285,6 +292,24 @@ fn de_soltarlos_al_resumen() {
     let (_, estado, dicho) = p.fila("contrato-escaneado-es.pdf");
     assert!(estado == Estado::Revisar && dicho.contains("revisa el texto: estaba escaneado") && pdfs.join("contrato-escaneado-es-editable.pdf").exists(), "{dicho}");
 
+    // Las tarjetas: una enseña solo los suyos, y otra vez, todos. Copiar se lo lleva todo aunque se esté filtrando
+    let tarjetas: Vec<_> = p.v.get_tarjetas().iter().map(|t| (t.estado, t.cuantos)).collect();
+    assert_eq!(tarjetas, [(Estado::Convertido, 8), (Estado::Revisar, 2)]);
+    p.v.invoke_filtrar(Estado::Revisar);
+    assert_eq!((p.v.get_archivos().row_count(), p.v.get_total()), (2, 10));
+    assert!(p.v.get_archivos().iter().all(|a| a.estado == Estado::Revisar));
+    p.captura(0, "c22-resumen-filtrado");
+    p.ajustar(|a| (a.tema, a.tamano_texto) = (2, 150));
+    p.captura(0, "c23-resumen-filtrado-oscuro-y-grande");
+    p.ajustar(|a| (a.tema, a.tamano_texto) = (0, 0));
+    assert!(p.v.get_filtrando(), "Cambiar la configuración no quita el filtro");
+    p.v.invoke_copiar_resumen();
+    let texto = copiado.borrow().clone();
+    assert!(texto.starts_with("10 de 10 PDF convertidos\n") && texto.lines().count() == 11, "{texto}");
+    assert!(texto.contains(&format!("✅ {} · Convertido · 1 página · 51 campos · Guardado como nomina-es-editable (2).pdf", pdfs.join("nomina-es.pdf").display())), "{texto}");
+    p.v.invoke_filtrar(Estado::Revisar);
+    assert_eq!((p.v.get_archivos().row_count(), p.v.get_filtrando()), (10, false));
+
     // Editar abre el que ha salido, en su ventana, y no lo abre dos veces
     let hecho = pdfs.join("nomina-es-editable (2).pdf");
     for _ in 0..2 {
@@ -297,6 +322,15 @@ fn de_soltarlos_al_resumen() {
     p.ajustar(|a| (a.tema, a.tamano_texto) = (2, 150));
     p.captura(1, "c14-editor-oscuro-y-grande");
     p.ajustar(|a| (a.tema, a.tamano_texto) = (0, 0));
+
+    // Con una tarjeta puesta, Editar abre el de la fila que se ve
+    p.v.invoke_filtrar(Estado::Revisar);
+    let visto = p.v.get_archivos().row_data(0).unwrap().guardado;
+    p.v.invoke_editar(0);
+    p.ventanas.borrow()[2].set_size(PhysicalSize::new(1000, 760));
+    p.esperar("el otro editor", |_| control.en_el_editor().len() == 2);
+    let escaneado = control.en_el_editor()[1].clone();
+    assert!(escaneado.to_string_lossy().contains("esca") && visto.contains(&*escaneado.file_name().unwrap().to_string_lossy()), "{visto}");
 
     // Lo que esperaba va a otra lista; y si se cancela a medias, se cuenta lo que ha salido
     p.v.invoke_vaciar();
@@ -333,7 +367,7 @@ fn de_soltarlos_al_resumen() {
     // Editar abre el de esta lista, aunque la otra esté vacía
     let nomina = filas.iter().position(|f| f.guardado.contains("nomina-es-editable (2).pdf")).unwrap();
     p.v.invoke_editar(nomina as i32);
-    assert_eq!(control.en_el_editor(), std::slice::from_ref(&hecho));
+    assert_eq!(control.en_el_editor(), [hecho, escaneado]);
     p.ajustar(|a| (a.tema, a.tamano_texto) = (2, 150));
     p.captura(0, "c20-ya-convertidos-oscuro-y-grande");
     p.ajustar(|a| (a.tema, a.tamano_texto) = (0, 0));
@@ -356,48 +390,20 @@ fn de_soltarlos_al_resumen() {
     p.v.invoke_vaciar();
     p.v.invoke_vaciar();
 
-    // Sin ventana, desde el menú contextual: se convierte solo. Lo que llega mientras tanto va detrás, en el mismo resumen
-    control.convertir_solo(vec![pdfs.join("nomina-es.pdf"), tarde.clone()]);
-    p.esperar("que empiece solo", |v| v.get_pantalla() == Pantalla::Convirtiendo);
-    control.convertir_solo(vec![sub.join("rebut-ca.pdf")]);
-    p.esperar("el resumen", |v| v.get_pantalla() == Pantalla::Resumen && v.get_archivos().row_count() == 3);
-    assert_eq!((p.v.get_convertidos(), p.v.get_esperan(), p.fila("protegida-3-es.pdf").1), (2, false, Estado::Protegido));
-    // Si no hay nada que convertir, se queda en la lista, donde se puede escribir la contraseña
-    control.convertir_solo(vec![tarde.clone()]);
-    p.revisada(1);
-    let empezado = Instant::now();
-    p.esperar("el reposo", |_| empezado.elapsed() > Duration::from_millis(1500));
-    assert_eq!((p.v.get_pantalla(), p.fila("protegida-3-es.pdf").1), (Pantalla::Lista, Estado::Protegido));
-    // Después, la ventana vuelve a esperar al botón
-    control.anadir(vec![pdfs.join("contrato-es.pdf")]);
-    p.revisada(2);
+    // Lo que llega del menú contextual va a la lista y no se convierte solo. «Solo esta carpeta» manda sobre la configuración
+    control.atender(Pedido { rutas: vec![pdfs.clone()], subcarpetas: Some(false) });
+    p.esperar("la lista", |v| v.get_pantalla() == Pantalla::Lista);
+    p.esperar("la revisión", |v| !v.get_buscando() && !v.get_revisando());
+    let nombres: Vec<_> = p.v.get_archivos().iter().map(|a| a.nombre).collect();
+    assert!(p.v.get_ajustes().subcarpetas && nombres.iter().any(|n| n == "nomina-es.pdf") && !nombres.iter().any(|n| n == "rebut-ca.pdf"), "{nombres:?}");
+    // Y una carpeta «Con subcarpetas», aunque estén quitadas en la configuración
+    p.ajustar(|a| a.subcarpetas = false);
+    control.atender(Pedido { rutas: vec![pdfs.clone()], subcarpetas: Some(true) });
+    p.esperar("los de dentro", |v| v.get_archivos().iter().any(|a| a.nombre == "rebut-ca.pdf"));
+    p.esperar("la revisión", |v| !v.get_buscando() && !v.get_revisando());
     let empezado = Instant::now();
     p.esperar("por si acaso", |_| empezado.elapsed() > Duration::from_millis(1500));
     assert_eq!(p.v.get_pantalla(), Pantalla::Lista);
-    p.v.invoke_vaciar();
-
-    // Con la ventana cerrada y sin que nadie haya visto el resumen, lo de la tanda siguiente se suma
-    p.v.hide().unwrap();
-    control.convertir_solo(vec![tarde.clone()]);
-    p.revisada(1);
-    let empezado = Instant::now();
-    p.esperar("el reposo", |_| empezado.elapsed() > Duration::from_millis(1500));
-    control.convertir_solo(vec![pdfs.join("nomina-es.pdf")]);
-    p.esperar("el resumen de las dos", |v| v.get_pantalla() == Pantalla::Resumen);
-    assert_eq!((p.v.get_archivos().row_count(), p.v.get_convertidos(), p.fila("protegida-3-es.pdf").1), (2, 1, Estado::Protegido));
-    // Uno que ya estaba se vuelve a convertir, y no sale dos veces
-    control.convertir_solo(vec![pdfs.join("nomina-es.pdf")]);
-    p.esperar("que empiece otra vez", |v| v.get_pantalla() == Pantalla::Convirtiendo);
-    p.esperar("el resumen", |v| v.get_pantalla() == Pantalla::Resumen);
-    assert_eq!((p.v.get_archivos().row_count(), p.v.get_convertidos()), (2, 1));
-    // Al abrirlo, lo siguiente empieza otra lista
-    control.atender(Pedido { rutas: vec![], desde_menu: false });
-    p.v.hide().unwrap();
-    control.convertir_solo(vec![pdfs.join("contrato-es.pdf")]);
-    p.esperar("que empiece", |v| v.get_pantalla() == Pantalla::Convirtiendo);
-    p.esperar("el resumen", |v| v.get_pantalla() == Pantalla::Resumen);
-    assert_eq!((p.v.get_archivos().row_count(), p.v.get_convertidos()), (1, 1));
-    p.v.show().unwrap();
     p.v.invoke_vaciar();
     p.v.set_arrastrando(true);
     p.captura(0, "c16-arrastrando");
