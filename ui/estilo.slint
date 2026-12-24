@@ -254,7 +254,7 @@ export component FilaAjuste {
     property <bool> abajo: root.apilar && root.width < 560px * Estilo.escala_texto;
     property <length> izquierda: 16px + Estilo.icono + 16px;
     property <length> ancho_texto: root.width - root.izquierda - 16px
-        - (root.abajo ? 0px : control.preferred_width + 16px);
+        - (root.abajo ? 0px : control.width + 16px);
 
     min_height: max(68px, 12px + textos.preferred_height + (root.abajo ? 8px + control.preferred_height : 0px) + 12px);
     preferred_height: self.min_height;
