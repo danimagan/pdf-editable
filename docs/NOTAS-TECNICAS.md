@@ -159,7 +159,17 @@ Las licencias de lo que va dentro de la aplicación están en `LICENCIAS-DE-TERC
 
 Todos los PDF de [`tests/corpus`](../tests/corpus) son **inventados**: ningún dato es de una persona o empresa real.
 
-[`control_privacidad.py`](../herramientas/control_privacidad.py) rechaza cualquier otro PDF, los archivos binarios y lo que parezca un dato personal (DNI, IBAN, teléfono, correo, rutas de usuario) o una clave. Se ejecuta en cada commit, en cada push y en GitHub.
+[`control_privacidad.py`](../herramientas/control_privacidad.py) rechaza cualquier otro PDF, los archivos binarios (salvo las capturas de `docs/capturas`, ver abajo) y lo que parezca un dato personal (DNI, IBAN, teléfono, correo, rutas de usuario) o una clave. Se ejecuta en cada commit, en cada push y en GitHub.
+
+Las **capturas** del README salen de las pruebas, con esos mismos PDF inventados. Solo se admiten las que están en `docs/capturas/SHA256SUMS`. Para rehacerlas, desde la raíz del repositorio y mirando cada una antes de guardarla:
+
+```bash
+CAPTURAS=<carpeta> cargo test --locked -p pdf-editable-app --test conversion --test ventana
+cp <carpeta>/1b-elegido.png docs/capturas/editor.png
+cp <carpeta>/c3-lista.png docs/capturas/lista.png
+cp <carpeta>/c12-resumen.png docs/capturas/resumen.png
+(cd docs/capturas && sha256sum *.png > SHA256SUMS)
+```
 
 > ℹ️ **Nota**
 >

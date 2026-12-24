@@ -10,6 +10,7 @@ App para Windows 10 y 11 (64 bits), en [Rust](https://github.com/rust-lang/rust)
 | `crates/app` | La app con ventanas, `pdf-editable-app`, con [Slint](https://github.com/slint-ui/slint): la principal, que convierte, y la del editor de campos |
 | `ui` | `app.slint` (ventana principal), `pantallas/` (las suyas), `editor.slint`, `tipos.slint` (lo que comparten las pantallas), `estilo.slint`, `iconos/` (los de los botones) e `icono/` (el de la app, `pdf-editable.svg`, y el de las ventanas del editor, `editor.svg`; para tamaños pequeños, `pdf-editable-pequeno.svg` y `editor-pequeno.svg`) |
 | `tests/corpus` | PDF inventados y su `SHA256SUMS`, los únicos que admite el control de privacidad |
+| `docs/capturas` | Capturas del README y su `SHA256SUMS`, las únicas imágenes que admite. Cómo rehacerlas: `docs/NOTAS-TECNICAS.md` |
 | `herramientas` | Recursos, corpus, licencias de terceros, control de privacidad y hooks de git |
 | `packaging/windows` | El instalador, con [Inno Setup](https://github.com/jrsoftware/issrc) (`instalador.iss`), el script que lo crea junto con el `.zip` portable, en `dist/` (`empaquetar.ps1`), y el que prueba los dos (`probar.ps1`) |
 
@@ -86,7 +87,7 @@ herramientas/crear-corpus.sh              # solo si cambia el corpus
 - **Ventanas:** `crates/app/tests/conversion.rs` recorre la principal, sin pantalla, y `crates/app/tests/ventana.rs`, el editor. Con `CAPTURAS=<carpeta>` guardan imágenes.
 - **Ventana única y menú contextual:** `crates/app/tests/instancia.rs` prueba que la segunda ventana le pasa sus PDF a la primera. La prueba del registro está en `crates/app/src/integracion.rs`: solo se ejecuta en Windows y usa otra rama, para no tocar el menú de verdad.
 - **Actualizaciones:** `crates/app/tests/actualizar.rs` hace todo el recorrido contra un servidor local que imita a GitHub, incluidas descargas manipuladas. Con `CAPTURAS=<carpeta>` guarda imágenes.
-- **Iconos de la app y del editor:** solo se guardan en SVG, porque el control de privacidad no admite binarios. Al compilar para Windows, `crates/app/build.rs` los dibuja en todos los tamaños con [resvg](https://github.com/linebender/resvg), dependencia solo de compilación, y los mete en el ejecutable: el 1 es el de la app y el 2, el del editor. `sistema.rs` los pone en el título de sus ventanas.
+- **Iconos de la app y del editor:** solo se guardan en SVG, porque el control de privacidad no admite binarios (salvo las capturas de `docs/capturas`). Al compilar para Windows, `crates/app/build.rs` los dibuja en todos los tamaños con [resvg](https://github.com/linebender/resvg), dependencia solo de compilación, y los mete en el ejecutable: el 1 es el de la app y el 2, el del editor. `sistema.rs` los pone en el título de sus ventanas.
 - **Aislamiento:** `crates/aislado/tests/aislamiento.rs` intenta desde dentro leer, escribir, conectarse, abrir otro proceso aislado o la app… Solo comprueba algo en Windows; en WSL pasa sin hacer nada. Para probarlo desde WSL, se compila con [cargo-xwin](https://github.com/rust-cross/cargo-xwin) y se ejecuta el `.exe` en una carpeta de `C:`, con `PDF_EDITABLE_PDFIUM` apuntando a la carpeta de `pdfium.dll`:
 
 ```bash

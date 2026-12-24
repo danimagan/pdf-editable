@@ -121,6 +121,13 @@ fn mover_estirar_y_borrar() {
     let cuantos = p.v.get_campos().row_count();
     assert!(cuantos > 40);
 
+    // Un clic lo elige, y su texto pasa a la barra
+    let z = p.campo("Empresa Inventada, S. A.").1;
+    let a = p.en_ventana(z.x + 6.0, z.y + z.alto / 2.0);
+    p.raton(a, a, true);
+    assert_eq!((p.v.get_texto().as_str(), p.v.get_modificado()), ("Empresa Inventada, S. A.", false));
+    p.captura("1b-elegido");
+
     // Arrastrar: se mueve lo mismo que el ratón
     let nombre = "Persona Inventada Ejemplo";
     let (i, z) = p.campo(nombre);

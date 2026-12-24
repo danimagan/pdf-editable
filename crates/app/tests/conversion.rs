@@ -129,7 +129,10 @@ impl Prueba {
 #[test]
 fn de_soltarlos_al_resumen() {
     let raiz = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let carpeta = std::env::temp_dir().join(format!("pdf-editable-conversion-{}", std::process::id()));
+    // En las capturas se ve la ruta: ahí, una carpeta con un nombre normal
+    let nombre = if std::env::var_os("CAPTURAS").is_some() { "Documentos".into() } else { format!("pdf-editable-conversion-{}", std::process::id()) };
+    let carpeta = std::env::temp_dir().join(nombre);
+    assert!(!carpeta.exists(), "ya existe {}", carpeta.display());
     let (pdfs, sub, config) = (carpeta.join("pdf"), carpeta.join("pdf").join("sub"), carpeta.join("config"));
     for d in [&sub, &config] {
         std::fs::create_dir_all(d).unwrap();

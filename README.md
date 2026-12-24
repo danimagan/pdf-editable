@@ -8,6 +8,8 @@
 
 Aplicación para Windows que crea una copia de tus PDF, digitales o escaneados, con el texto editable, para **cambiarlo con un clic**. Lo mejor es hacerlo en su propio **editor de campos**. También se puede en [Google Chrome](https://www.google.com/chrome/); en otros lectores, como [Adobe Acrobat Reader](https://www.adobe.com/es/acrobat/pdf-reader.html), los campos pueden verse distintos.
 
+![El editor de campos: un recibo inventado con cada línea en su campo, y el campo elegido listo para cambiar el texto y la letra](docs/capturas/editor.png)
+
 ## 📥 Descargar
 
 Para Windows 10 (versión 1703 o posterior) y Windows 11, de 64 bits. Pulsa un botón y empieza la descarga:
@@ -40,6 +42,10 @@ El instalador ofrece dos casillas opcionales: un icono en el escritorio y la ord
 3. Pulsa **Convertir**. Puedes cancelar en cualquier momento.
 4. **Mira el resumen.** Un recuadro verde dice cuántos PDF se han guardado y en qué carpeta, con **Abrir carpeta**. Cada fila dice el nombre del archivo creado y, si están en varias carpetas, también la suya, con un botón para abrirla.
 5. **Abrir** muestra el PDF editable y **Editar** lo abre en el editor de campos, donde se cambian el texto, la letra y los colores, y se mueven, estiran, copian o borran los campos.
+
+| La lista | El resumen |
+|---|---|
+| <img src="docs/capturas/lista.png" width="400" alt="Lista con once PDF: cada uno dice sus páginas y si está escaneado, firmado, protegido o es demasiado largo"> | <img src="docs/capturas/resumen.png" width="400" alt="Resumen: aviso verde con los PDF guardados, una tarjeta por resultado y la lista con los botones Editar y Abrir"> |
 
 > 💡 **Consejo**
 >

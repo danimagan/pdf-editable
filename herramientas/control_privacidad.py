@@ -5,7 +5,8 @@
     control_privacidad.py historial  todos los commits: archivos, mensajes y autores (hook pre-push y CI)
     control_privacidad.py probar     comprueba que el propio control detecta cada caso
 
-Solo se admiten los PDF de tests/corpus que estén en su SHA256SUMS, y ningún otro archivo binario.
+Solo se admiten los PDF de tests/corpus y las capturas de docs/capturas que estén en el SHA256SUMS de su carpeta, y ningún
+otro archivo binario.
 """
 import hashlib
 import re
@@ -13,6 +14,8 @@ import subprocess
 import sys
 
 CORPUS = "tests/corpus/"
+CAPTURAS = "docs/capturas/"
+LISTAS = [CORPUS + "SHA256SUMS", CAPTURAS + "SHA256SUMS"]
 AUTOR = "2649530+danimagan@users.noreply.github.com"
 # Además del autor: GitHub (commits hechos en la web) y la firma de coautoría
 CORREOS = re.compile(r"(?i)@(?:users\.noreply\.github\.com|example\.(?:com|org))$|^noreply@(?:github|anthropic)\.com$")
@@ -48,6 +51,10 @@ def revisar_archivo(ruta, datos, permitidos):
         if not ruta.startswith(CORPUS) or hashlib.sha256(datos).hexdigest() not in permitidos:
             yield f"{ruta}: PDF que no es de los inventados de {CORPUS}SHA256SUMS"
         return
+    if ruta.startswith(CAPTURAS) and ruta.endswith(".png"):
+        if hashlib.sha256(datos).hexdigest() not in permitidos:
+            yield f"{ruta}: captura que no está en {CAPTURAS}SHA256SUMS"
+        return
     if b"\0" in datos:
         yield f"{ruta}: archivo binario no permitido"
         return
@@ -61,7 +68,7 @@ def sumas(datos):
 
 def indice():
     rutas = [r for r in git("ls-files", "-z").decode().split("\0") if r]
-    permitidos = sumas(git("show", f":{CORPUS}SHA256SUMS"))
+    permitidos = set().union(*(sumas(git("show", f":{r}")) for r in LISTAS if r in rutas))
     for ruta in rutas:
         yield from revisar_archivo(ruta, git("show", f":{ruta}"), permitidos)
     correo = git("config", "user.email").decode().strip()
@@ -71,8 +78,10 @@ def indice():
 
 def historial():
     permitidos = set()
-    for commit in git("rev-list", "--all", "--", f"{CORPUS}SHA256SUMS").decode().split():
-        permitidos |= sumas(git("show", f"{commit}:{CORPUS}SHA256SUMS"))
+    for lista in LISTAS:
+        # Sin los commits que la borran
+        for commit in git("log", "--all", "--diff-filter=d", "--format=%H", "--", lista).decode().split():
+            permitidos |= sumas(git("show", f"{commit}:{lista}"))
     for linea in git("rev-list", "--objects", "--all").decode().splitlines():
         oid, _, ruta = linea.partition(" ")
         if ruta and git("cat-file", "-t", oid).strip() == b"blob":
@@ -101,7 +110,8 @@ def probar():
     for t in buenos:
         if list(revisar_texto(t)):
             yield f"falsa alarma con «{t}»"
-    for ruta, datos in [("otro.pdf", b"%PDF-1.7"), (CORPUS + "otro.pdf", b"%PDF-1.7"), ("otro.txt", b"%PDF-1.7"), ("foto.jpg", b"\xff\xd8\0")]:
+    for ruta, datos in [("otro.pdf", b"%PDF-1.7"), (CORPUS + "otro.pdf", b"%PDF-1.7"), ("otro.txt", b"%PDF-1.7"), ("foto.jpg", b"\xff\xd8\0"),
+                        ("otra.png", b"\x89PNG\0"), (CAPTURAS + "otra.png", b"\x89PNG\0")]:
         if not list(revisar_archivo(ruta, datos, set())):
             yield f"deja pasar {ruta}"
 
