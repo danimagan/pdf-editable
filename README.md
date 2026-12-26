@@ -6,6 +6,12 @@
 [![Licencia MIT](https://img.shields.io/badge/licencia-MIT-green)](LICENSE)
 ![Windows 10 y 11](https://img.shields.io/badge/Windows-10%20%7C%2011%20(64%20bits)-0078D4)
 
+> ⚠️ **Aviso: úsalo bajo tu propia responsabilidad**
+>
+> Este proyecto se ofrece «tal cual», sin garantías de ningún tipo. Si lo clonas, lo descargas o lo usas, la
+> responsabilidad es solo tuya: en la medida en que lo permita la ley, el autor no responde de los daños, las pérdidas
+> de datos ni otros problemas que pueda causar.
+
 Aplicación para Windows que crea una copia de tus PDF, digitales o escaneados, con el texto editable, para **cambiarlo con un clic**. Lo mejor es hacerlo en su propio **editor de campos**. También se puede en [Google Chrome](https://www.google.com/chrome/); en otros lectores, como [Adobe Acrobat Reader](https://www.adobe.com/es/acrobat/pdf-reader.html), los campos pueden verse distintos.
 
 ![El editor de campos: un recibo inventado con cada línea en su campo, y el campo elegido listo para cambiar el texto y la letra](docs/capturas/editor.png)
